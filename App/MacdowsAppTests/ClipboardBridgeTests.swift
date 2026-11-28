@@ -958,9 +958,15 @@ struct ClipboardBridgeSourcePinTests {
     }
 
     /// The property, in every spelling: the header declares it, the pre-connect step reads it once,
-    /// nothing else in the bridge names it, and no file of the App or under Tools/ sets it -- the
-    /// harnesses stay Unmanaged by never touching it (L4 will be the App's one writer).
-    @Test("clipboardMode: declared once, read once by the pre-connect step, named by no App or Tools file")
+    /// nothing else in the bridge names it, and no file under Tools/ sets it -- the harnesses stay
+    /// Unmanaged by never touching it.
+    ///
+    /// RE-WRITTEN by adr/0026 lane L4, which is the App's one writer: in the App's product sources
+    /// the property is named exactly twice, both in AppDelegate (the session start and the reconnect
+    /// hook), counted in any spelling and case on the closed Swift scan with string contents kept
+    /// (`clipPropertyMentions`, ClipboardAppPinTests), less the type names; Tools/ stays at zero by
+    /// the old case-insensitive rule, which also still keeps the settings probe out of both.
+    @Test("clipboardMode: declared once, read once by the pre-connect step, named twice in the App (AppDelegate) and by no Tools file")
     func theModeIsSetByNoOne() throws {
         let header = try Self.scanned("App/CRBridge/CRSession.h").blanked
         #expect(clipboardModePropertyMentions(in: header) == 1, "the @property and nothing beside it")
@@ -972,17 +978,29 @@ struct ClipboardBridgeSourcePinTests {
             #expect(clipboardModePropertyMentions(in: try Self.scanned(file).blanked) == 0, "\(file)")
         }
         var walked = 0
+        var appMentions: [String: Int] = [:]
         for directory in ["App/Macdows", "App/UI", "App/SessionControl", "App/Security", "App/RemoteWindowRendering", "Tools"] {
             for file in try clipSourceFiles(under: directory) {
                 walked += 1
                 let text = try clipSource(file)
-                #expect(text.range(of: "clipboardmode", options: .caseInsensitive) == nil, "\(file) names the clipboard mode")
+                if directory == "Tools" {
+                    #expect(text.range(of: "clipboardmode", options: .caseInsensitive) == nil, "\(file) names the clipboard mode")
+                } else {
+                    let scan = clipSwiftScan(text)
+                    // A file the scanner refuses is counted on its raw text with nothing subtracted (only more).
+                    let view = scan.refused.isEmpty ? scan : ClipSwiftScan(blanked: "", literal: text, refused: [])
+                    let count = file.hasSuffix(".swift")
+                        ? clipPropertyMentions("clipboardMode", typeName: "ClipboardMode", in: view)
+                        : clipboardModePropertyMentions(in: text)
+                    if count != 0 { appMentions[file] = count }
+                }
                 for needle in ["clipboardSettingsProbe", "CRClipboardProbeSetup"] {
                     #expect(!text.contains(needle), "\(file) names \(needle)")
                 }
             }
         }
         #expect(walked > 50, "the walk found the sources (\(walked))")
+        #expect(appMentions == ["App/Macdows/AppDelegate.swift": 2], "\(appMentions)")
         // The spellings the rule must see, on fixture lines (an ObjC++ harness, the bridge, Swift).
         for line in ["[session setClipboardMode:CRClipboardModeBidirectional];", "session.clipboardMode = CRClipboardModeOff;",
                      "x = [session clipboardMode];", "self->_clipboardMode = 2;", "[s setValue:@2 forKey:@\"clipboardMode\"];",

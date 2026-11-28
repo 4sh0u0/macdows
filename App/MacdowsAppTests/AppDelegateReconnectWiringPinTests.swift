@@ -171,12 +171,22 @@ struct AppDelegateReconnectWiringPinTests {
     /// (`AudioPlaybackPreferencesTests` pins the two places the App writes the mode). The rest of the
     /// hook -- its captures, its guard, the returned `refreeze` over this delegate's provider -- is
     /// word for word as before.
+    ///
+    /// RE-FROZEN by adr/0026 lane L4 (rulings R-2, S8): the hook also captures the session's
+    /// `ClipboardSync` (`clipboard`, which holds the session weakly, so no cycle through the delegate),
+    /// writes the clipboard mode and byte limit from the one clipboard preference and resets the sync,
+    /// after the audio line and before the re-take it returns (`ClipboardAppPinTests` pins the
+    /// writes). The captures of `self` and `newSession`, the guard and the returned `refreeze` are word
+    /// for word as before.
     @Test("the topology hook is the App's own provider, and neither closure retains the delegate")
     func theSeamsAreInstalledTheWayTheirOwnersRequire() throws {
         let src = try source(Self.appDelegate)
         #expect(occurrences(
-            of: "driver.topologyRefresh = { [weak self, unowned newSession] in guard let self else { return nil } "
+            of: "driver.topologyRefresh = { [weak self, unowned newSession, clipboard] in guard let self else { return nil } "
                 + "newSession.audioPlaybackMode = AudioPlaybackPreferences.shared.sessionMode "
+                + "newSession.clipboardMode = ClipboardPreferences.shared.sessionMode "
+                + "newSession.clipboardByteLimit = ClipboardPreferences.sessionByteLimit "
+                + "clipboard.resetForReconnect(mode: ClipboardPreferences.shared.policyMode) "
                 + "return ReconnectTopologyRefresh.refreeze(session: newSession, topology: self.displayTopology) }",
             in: src) == 1,
             "the hook returns the refreeze's provider, and reads the App's single NSScreen reader")

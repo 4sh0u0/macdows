@@ -37,6 +37,21 @@ struct DiagnosticExportFilterTests {
         #expect(result.withheld == 3)
     }
 
+    /// adr/0026 lane L4: the clipboard counter line -- its own tag and prefix at INFO and above;
+    /// the same tag with another prefix, and the same line below INFO, stay withheld.
+    @Test("the [clipboard-counters] shape: exported at INFO and above; another prefix, or DEBUG, withheld")
+    func clipboardCounterShape() {
+        let line = "[clipboard-counters] mode=2 core=[inbound.slow:1] bridge=[] stall=[15:0,16:0,17:0]"
+        let shown = Self.run([.init(source: .app, level: .info, tag: "Clipboard", message: line),
+                              .init(source: .app, level: .warn, tag: "Clipboard", message: line)])
+        #expect(shown.exported == ["app Clipboard " + line, "app Clipboard " + line] && shown.withheld == 0)
+        let hidden = Self.run([.init(source: .app, level: .info, tag: "Clipboard", message: "[clipboard] something else"),
+                               .init(source: .app, level: .debug, tag: "Clipboard", message: line),
+                               .init(source: .app, level: .info, tag: "Clipboards", message: line),
+                               .init(source: .freerdp, level: .info, tag: "Clipboard", message: line)])
+        #expect(hidden.exported.isEmpty && hidden.withheld == 4)
+    }
+
     @Test("[key-witness] lines are withheld unless a_include is on")
     func keyWitness() {
         let line = F.Line(source: .freerdp, level: .info, tag: F.bridgeTag, message: "[key-witness] seq=1 kind=scancode flags=0x0000 code=0x1e rc=1")
