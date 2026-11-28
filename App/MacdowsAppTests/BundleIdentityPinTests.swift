@@ -408,16 +408,18 @@ struct BundleIdentityPinTests {
 
         let others = perFile.filter { $0.key != "App/Security/DiagnosticLogger.swift" }
         let all = others.values.joined(separator: " ")
-        #expect(all.matches(of: /subsystem\s*:/).count == 8, "every `subsystem` label outside the forwarder, any spacing")
-        #expect(identityCount("Logger(", in: all) == 8, "every logger construction outside the forwarder")
-        #expect(identityCount("subsystem: \"", in: all) == 8, "every one is a string literal")
-        #expect(identityCount("subsystem: \"es.4sh.macdows\"", in: all) == 8, "and the constant")
+        // adr/0026 lane L4: nine -- the clipboard's `DiagnosticLogger` (category "Clipboard") is the ninth.
+        #expect(all.matches(of: /subsystem\s*:/).count == 9, "every `subsystem` label outside the forwarder, any spacing")
+        #expect(identityCount("Logger(", in: all) == 9, "every logger construction outside the forwarder")
+        #expect(identityCount("subsystem: \"", in: all) == 9, "every one is a string literal")
+        #expect(identityCount("subsystem: \"es.4sh.macdows\"", in: all) == 9, "and the constant")
 
         let shapes: [(file: String, shape: String)] = [
             ("App/RemoteWindowRendering/DisplayTopologyProvider.swift", "Logger(subsystem: \"es.4sh.macdows\", category: \"DisplayTopology\")"),
             ("App/RemoteWindowRendering/RemoteWindow.swift", "Logger(subsystem: \"es.4sh.macdows\", category: \"RemoteWindowRendering\")"),
             ("App/RemoteWindowRendering/RemoteWindowRegistry.swift", "Logger(subsystem: \"es.4sh.macdows\", category: \"RemoteWindowRendering\")"),
             ("App/RemoteWindowRendering/TrayStatusController.swift", "Logger(subsystem: \"es.4sh.macdows\", category: \"TrayStatusController\")"),
+            ("App/SessionControl/ClipboardSync.swift", "DiagnosticLogger(subsystem: \"es.4sh.macdows\", category: \"Clipboard\")"),
         ]
         for pin in shapes {
             let code = try #require(perFile[pin.file], Comment(rawValue: pin.file))

@@ -168,6 +168,9 @@ struct SettingsGeneralPage: View {
     /// adr/0026 L1 (owner rulings D3 = A, D4 = A): the one audio preference, global and on by
     /// default. Rendered and handed back like the start panel's; this page stores nothing itself.
     @ObservedObject var audioPlayback: AudioPlaybackPreferences
+    /// adr/0026 L4 (§5.1, P-9): the one clipboard preference, global and on by default. Rendered and
+    /// handed back like the audio one; this page stores nothing itself.
+    @ObservedObject var clipboard: ClipboardPreferences
 
     var body: some View {
         Form {
@@ -211,6 +214,17 @@ struct SettingsGeneralPage: View {
                         }
                         .toggleStyle(.checkbox)
                         SettingsNote(text: SettingsStrings.soundNote)
+                    }
+                }
+            }
+            Section {
+                SettingsRow(SettingsStrings.clipboard) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(isOn: Binding(get: { clipboard.shareClipboard }, set: { clipboard.setShareClipboard($0) })) {
+                            Text(verbatim: SettingsStrings.clipboardShare)
+                        }
+                        .toggleStyle(.checkbox)
+                        SettingsNote(text: SettingsStrings.clipboardNote)
                     }
                 }
             }

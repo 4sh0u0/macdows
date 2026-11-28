@@ -38,6 +38,14 @@ private func prefsOccurrences(of needle: String, in haystack: String) -> Int {
 }
 
 private let prefsAssignment = "newSession.audioPlaybackMode = AudioPlaybackPreferences.shared.sessionMode"
+/// adr/0026 lane L4: the clipboard statements beside the audio line, at the session start and in the hook.
+private let prefsClipboardStart = "newSession.clipboardMode = ClipboardPreferences.shared.sessionMode "
+    + "newSession.clipboardByteLimit = ClipboardPreferences.sessionByteLimit "
+    + "let clipboard = ClipboardSync.forSession(newSession, mode: ClipboardPreferences.shared.policyMode) "
+    + "newSession.clipboardEventHandler = ClipboardSync.eventHandler(for: clipboard)"
+private let prefsClipboardHook = "newSession.clipboardMode = ClipboardPreferences.shared.sessionMode "
+    + "newSession.clipboardByteLimit = ClipboardPreferences.sessionByteLimit "
+    + "clipboard.resetForReconnect(mode: ClipboardPreferences.shared.policyMode)"
 
 @MainActor
 @Suite("adr/0026 L1 — AudioPlaybackPreferences: one key, on by default, read at every session start and before every reconnect", .serialized)
@@ -137,11 +145,16 @@ struct AudioPlaybackPreferencesTests {
         let code = prefsCode(try prefsSource("App/Macdows/AppDelegate.swift"))
         #expect(prefsOccurrences(of: prefsAssignment, in: code) == 2, "the session start and the reconnect hook")
         // 1. beginSession: right after the display-change note is cleared, before the session is kept.
-        let atStart = "lastDisplayChangeNote = nil " + prefsAssignment + " session = newSession"
+        // RE-FROZEN by adr/0026 lane L4: the clipboard's four statements follow the audio line, before
+        // `session = newSession` (ClipboardAppPinTests pins them); the audio line's place is unchanged.
+        let atStart = "lastDisplayChangeNote = nil " + prefsAssignment + " " + prefsClipboardStart + " session = newSession"
         #expect(prefsOccurrences(of: atStart, in: code) == 1)
         // 2. The reconnect hook: after its guard, before the re-take it returns.
-        let hook = "driver.topologyRefresh = { [weak self, unowned newSession] in guard let self else { return nil } "
-            + prefsAssignment + " return ReconnectTopologyRefresh.refreeze(session: newSession, topology: self.displayTopology) }"
+        // RE-FROZEN by adr/0026 lane L4: the hook captures the clipboard sync too, and the clipboard's
+        // three statements follow the audio line, before the re-take.
+        let hook = "driver.topologyRefresh = { [weak self, unowned newSession, clipboard] in guard let self else { return nil } "
+            + prefsAssignment + " " + prefsClipboardHook
+            + " return ReconnectTopologyRefresh.refreeze(session: newSession, topology: self.displayTopology) }"
         #expect(prefsOccurrences(of: hook, in: code) == 1)
         let begin = try #require(code.range(of: "private func beginSession("))
         let first = try #require(code.range(of: atStart))
@@ -199,7 +212,8 @@ struct AudioPlaybackPreferencesTests {
         #expect(pages.contains("@ObservedObject var audioPlayback: AudioPlaybackPreferences"))
         let controller = prefsCode(try prefsSource("App/UI/Settings/SettingsWindowController.swift"))
         #expect(controller.contains("audioPlayback: AudioPlaybackPreferences = .shared"))
-        #expect(controller.contains("SettingsGeneralPage(startPanel: startPanel, audioPlayback: audioPlayback)"))
+        // RE-FROZEN by adr/0026 lane L4: the page is given the clipboard preference as a third argument.
+        #expect(controller.contains("SettingsGeneralPage(startPanel: startPanel, audioPlayback: audioPlayback, clipboard: clipboard)"))
     }
 
     @Test("the three new strings: en is the default value, zh-Hans and ja are translated, and the en note says when it applies")

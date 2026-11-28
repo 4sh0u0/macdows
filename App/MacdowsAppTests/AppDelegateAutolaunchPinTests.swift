@@ -460,6 +460,16 @@ struct AppDelegateAutolaunchPinTests {
     /// `applicationWillTerminate` are unchanged; no `@objc` was added. It now folds to 54631
     /// characters, +1016.
     ///
+    /// RE-FROZEN by adr/0026 lane L4 (the App side of the clipboard): `beginSession` writes
+    /// `newSession.clipboardMode` and `newSession.clipboardByteLimit` from the one clipboard preference
+    /// (`ClipboardPreferences`), builds the session's `ClipboardSync` and installs its event handler,
+    /// right after the audio line and before `session = newSession`, with a six-line comment; the
+    /// reconnect hook captures that sync, writes the mode and the limit again and resets the sync,
+    /// after the audio line and before the re-take, with a four-line paragraph appended to the comment
+    /// above the hook. `connectTapped`, `drainTick`, `applyShell`, `tearDownSession`, `endSessionTapped`
+    /// and `applicationWillTerminate` are unchanged; no `@objc` was added. It now folds to 55944
+    /// characters, +1313.
+    ///
     /// The "net folded edit" above is the folded-length delta for each re-freeze, which is what the
     /// length chain below already checks; it is not a token-by-token added/removed count -- those
     /// depend on the diff algorithm and separator convention used to produce them, so this pin does
@@ -475,9 +485,9 @@ struct AppDelegateAutolaunchPinTests {
     /// expected to re-freeze this constant in the same commit that makes the edit, and the length
     /// below is here so that such a re-freeze can be sanity-checked (a length that MOVED by the size
     /// of the edit is a re-freeze; a length that moved by 22638 is a needle that stopped matching).
-    private static let foldedTailLength = 54631
+    private static let foldedTailLength = 55944
     private static let foldedTailSHA256 =
-        "4db50e819b9d457a140c583e926f3532533a2f5397005c7fc8aeff417cfa2a18"
+        "15a32b01f55e036a36be7127caf07e1db0fbcbbc33d65f3a7f699e76f54f5289"
 
     @Test("connectTapped to end-of-file is byte-identical to its last deliberate freeze")
     func theRestOfTheFileIsUnchanged() throws {

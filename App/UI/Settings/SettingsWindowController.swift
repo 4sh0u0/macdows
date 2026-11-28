@@ -52,7 +52,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSMe
     init(actions: HostActions, store: HostRecordStore, buffer: DiagnosticLogBuffer = .shared,
          environment: [String: String] = ProcessInfo.processInfo.environment,
          startPanel: StartPanelPreferences = .shared,
-         audioPlayback: AudioPlaybackPreferences = .shared) {
+         audioPlayback: AudioPlaybackPreferences = .shared,
+         clipboard: ClipboardPreferences = .shared) {
         self.actions = actions
         self.store = store
         self.buffer = buffer
@@ -67,7 +68,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSMe
         super.init(window: window)
 
         addPage(.general, title: SettingsStrings.tabGeneral, symbol: "gearshape",
-                view: SettingsGeneralPage(startPanel: startPanel, audioPlayback: audioPlayback))
+                view: SettingsGeneralPage(startPanel: startPanel, audioPlayback: audioPlayback, clipboard: clipboard))
         addPage(.keyboard, title: SettingsStrings.tabKeyboard, symbol: "keyboard", view: SettingsKeyboardPage())
         addPage(.display, title: SettingsStrings.tabDisplay, symbol: "display", view: SettingsDisplayPage())
         addPage(.advanced, title: SettingsStrings.tabAdvanced, symbol: "gearshape.2", view: SettingsAdvancedPage(state: advanced))

@@ -35,8 +35,8 @@ and allow-list your host (see the first known issue below).
   automatic reconnect after a dropped connection, an app shell (host list and editor,
   settings, certificate confirmation, and a start panel opened from the Dock icon; the
   Help menu items are placeholders), and input-method and keyboard handling. Audio
-  playback is wired up but not yet verified on a real host. Not done yet: clipboard,
-  multi-monitor, drag and drop, and systematic compatibility testing.
+  playback and a plain-text clipboard are wired up but not yet verified on a real host.
+  Not done yet: multi-monitor, drag and drop, and systematic compatibility testing.
 
 ### Known issues and limitations
 
@@ -44,10 +44,18 @@ and allow-list your host (see the first known issue below).
   refuses to connect unless the host's address falls inside a network listed in
   `~/.config/macdows/lab-boundary.env` (one key, `MACDOWS_LAB_ALLOWED_NETS`, holding a
   space-separated CIDR list); without that file, every connection is refused.
-- **No clipboard redirection.** The `cliprdr` channel is not wired up.
+- **The clipboard is plain text only and not yet verified on a real host.** It goes
+  through the `cliprdr` channel in both directions. That this Mac holds text is
+  announced to the host each time the channel becomes ready, whether or not Macdows is
+  the active app, and after that only while Macdows is the active app; the text itself
+  is sent only while Macdows is the active app, and a request for it at any other time
+  is refused. When the host's clipboard holds something the Mac cannot take over, the
+  Mac clipboard stays as it was, with no notice. The clipboard is on by default; turning
+  it off in the settings (General > Clipboard) stops both directions from the next
+  connection on.
 - **Audio is playback only and not yet verified on a real host.** The host's sound
-  is routed to this Mac through the `rdpsnd` channel; it can be turned off in the
-  settings (General > Sound). The microphone is not supported.
+  is routed to this Mac through the `rdpsnd` channel; it is on by default and can be
+  turned off in the settings (General > Sound). The microphone is not supported.
 - **Single display only.** No per-monitor layout is sent to the host, only a single
   local display has been exercised, and display changes made during a session are not
   sent to the host.

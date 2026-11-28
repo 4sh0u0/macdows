@@ -29,6 +29,9 @@ enum SettingsStrings {
     static var sound: String { String(localized: "g_sound", defaultValue: "Sound", comment: "General: row label (adr/0026 L1)") }
     static var soundPlayOnThisMac: String { String(localized: "g_sound_v", defaultValue: "Play remote audio on this Mac", comment: "General: the audio playback checkbox, on by default (adr/0026 L1)") }
     static var soundNote: String { String(localized: "g_sound_n", defaultValue: "Applies at the next connection.", comment: "General: when the audio playback checkbox takes effect (adr/0026 L1)") }
+    static var clipboard: String { String(localized: "g_clip", defaultValue: "Clipboard", comment: "General: row label (adr/0026 L4)") }
+    static var clipboardShare: String { String(localized: "g_clip_v", defaultValue: "Share copied text between this Mac and the remote session", comment: "General: the clipboard checkbox, on by default (adr/0026 L4)") }
+    static var clipboardNote: String { String(localized: "g_clip_n", defaultValue: "Applies at the next connection.", comment: "General: when the clipboard checkbox takes effect (adr/0026 L4)") }
 
     // MARK: Keyboard
     static var commandKey: String { String(localized: "k_cmd", defaultValue: "Command (⌘) key", comment: "Keyboard: row label") }

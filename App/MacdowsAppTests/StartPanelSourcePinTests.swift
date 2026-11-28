@@ -309,7 +309,9 @@ struct StartPanelSourcePinTests {
     /// the App's second stored preference, kept the §10-7 way -- one type in a directory of its own
     /// (App/UI/Audio), one key, rendered by the Settings page, which still touches no persistence
     /// API. Each preference type stays its file's only UserDefaults user.
-    @Test("§10-7: the start-panel and audio playback preferences are the App's only UserDefaults users; NSScreen is still read in one file")
+    /// RE-WRITTEN by adr/0026 lane L4: the clipboard preference is the third, kept the same way
+    /// (App/UI/Clipboard, one key, rendered by the Settings page).
+    @Test("§10-7: the start-panel, audio playback and clipboard preferences are the App's only UserDefaults users; NSScreen is still read in one file")
     func onePreferenceStore() throws {
         var defaults: [String] = []
         var screens: [String] = []
@@ -317,7 +319,8 @@ struct StartPanelSourcePinTests {
             if file.code.contains("UserDefaults") { defaults.append(file.path) }
             if file.code.contains("NSScreen.screens") { screens.append(file.path) }
         }
-        #expect(defaults == ["App/UI/Audio/AudioPlaybackPreferences.swift", "App/UI/StartPanel/StartPanelPreferences.swift"])
+        #expect(defaults == ["App/UI/Audio/AudioPlaybackPreferences.swift", "App/UI/Clipboard/ClipboardPreferences.swift",
+                             "App/UI/StartPanel/StartPanelPreferences.swift"])
         #expect(screens == ["App/RemoteWindowRendering/DisplayTopologyProvider.swift"], "adr/0015 §5.A.5")
     }
 

@@ -572,6 +572,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		// reconnect, so a change made while connected applies at the next connection, a reconnect
 		// included -- like the display values above, which that hook re-takes too.
 		newSession.audioPlaybackMode = AudioPlaybackPreferences.shared.sessionMode
+		// adr/0026 lane L4 (§5.1, S1): the one global clipboard preference, read at every session start
+		// like the audio one -- on -> bidirectional, off -> off; the App never leaves a session
+		// unmanaged -- with the byte limit MacdowsCore keeps (a directed mode without it is refused).
+		// The handler is the session's ClipboardSync, built for this session object and kept by the
+		// session itself (the sync holds the session weakly); the reconnect hook below re-reads the
+		// preference and resets the sync before every automatic reconnect.
+		newSession.clipboardMode = ClipboardPreferences.shared.sessionMode
+		newSession.clipboardByteLimit = ClipboardPreferences.sessionByteLimit
+		let clipboard = ClipboardSync.forSession(newSession, mode: ClipboardPreferences.shared.policyMode)
+		newSession.clipboardEventHandler = ClipboardSync.eventHandler(for: clipboard)
 		session = newSession
 		// The registry is handed the session's FROZEN snapshot, not the live provider -- adr/0015
 		// §5.A.4: within one session the Y-flip anchor and the desktop size must come from the
@@ -618,9 +628,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		// with the session idle between its shutdown and its next `-start`, whose pre-connect step
 		// reads the mode -- so the Sound row's "Applies at the next connection." holds for a reconnect
 		// as it does for the Display page's values.
-		driver.topologyRefresh = { [weak self, unowned newSession] in
+		//
+		// adr/0026 lane L4 (rulings R-2, S8): the hook also re-reads the clipboard preference, writes the
+		// mode and the byte limit again for the `-start` that follows, and resets the session's
+		// ClipboardSync, which then follows the new mode.
+		driver.topologyRefresh = { [weak self, unowned newSession, clipboard] in
 			guard let self else { return nil }
 			newSession.audioPlaybackMode = AudioPlaybackPreferences.shared.sessionMode
+			newSession.clipboardMode = ClipboardPreferences.shared.sessionMode
+			newSession.clipboardByteLimit = ClipboardPreferences.sessionByteLimit
+			clipboard.resetForReconnect(mode: ClipboardPreferences.shared.policyMode)
 			return ReconnectTopologyRefresh.refreeze(session: newSession, topology: self.displayTopology)
 		}
 		driver.onStateChange = { [weak self] state in

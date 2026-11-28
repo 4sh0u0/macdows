@@ -106,6 +106,8 @@ public enum DiagnosticExportFilter {
         Shape(source: .app, tag: "Reconnect", messagePrefix: "[reconnect] ", minimumLevel: .info, lineClass: .plain),
         // The App's connect-path line, whose `user=` field is the account segment.
         Shape(source: .app, tag: "Connect", messagePrefix: "[connect] ", minimumLevel: .info, lineClass: .accountSegment(field: "user=")),
+        // The App's clipboard counter line (adr/0026 §10, lane L4): numbers and fixed tokens only.
+        Shape(source: .app, tag: "Clipboard", messagePrefix: "[clipboard-counters] ", minimumLevel: .info, lineClass: .plain),
         // Any other FreeRDP / WinPR line at the Standard floor.
         Shape(source: .freerdp, tag: "com.", tagIsPrefix: true, messagePrefix: "", minimumLevel: standardFreeRDPFloor, lineClass: .plain),
     ]
