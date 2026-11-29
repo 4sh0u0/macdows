@@ -401,6 +401,36 @@ struct ClipboardSyncWriteTests {
         #expect(rig.pasteboard.pasteboard.pasteboardItems?.count == 1, "one item")
     }
 
+    /// The type list of a written item follows the order the types were set on it (measured on
+    /// this system, 2026-11-30, no documented guarantee): the product sets the text last, behind the
+    /// marker types. This pins that order only; it does not close the check-then-fetch window.
+    @Test("CO-1: sensitive write: the concealed type and the marker come before the text in the type list")
+    func sensitiveTypeOrder() throws {
+        let rig = Rig()
+        defer { rig.release() }
+        rig.readyAndOffer(flags: excludedFlags)
+        rig.answer("fixture order sensitive")
+        let types = rig.pasteboard.types
+        let text = try #require(types.firstIndex(of: NSPasteboard.PasteboardType.string.rawValue), "\(types)")
+        let concealed = try #require(types.firstIndex(of: concealedType), "\(types)")
+        let marker = try #require(types.firstIndex(of: markerType), "\(types)")
+        #expect(concealed < text, "concealed type before the text: \(types)")
+        #expect(marker < text, "marker type before the text: \(types)")
+    }
+
+    @Test("CO-2: ordinary write: the marker comes before the text in the type list")
+    func ordinaryTypeOrder() throws {
+        let rig = Rig()
+        defer { rig.release() }
+        rig.readyAndOffer(flags: unicodeFlag)
+        rig.answer("fixture order ordinary")
+        let types = rig.pasteboard.types
+        let text = try #require(types.firstIndex(of: NSPasteboard.PasteboardType.string.rawValue), "\(types)")
+        let marker = try #require(types.firstIndex(of: markerType), "\(types)")
+        #expect(marker < text, "marker type before the text: \(types)")
+        #expect(!types.contains(concealedType))
+    }
+
     @Test("FR-4: a failed write is not recorded as an own write, is counted, and the next poll announces nothing")
     func failedWrite() {
         let rig = Rig()

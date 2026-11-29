@@ -496,12 +496,14 @@ struct ClipboardAppPinTests {
         // Gate r1 I-1: the write changes the pasteboard in exactly two calls -- prepare, then one
         // writeObjects of one item holding every type. Calls on the item (`item.`) are allowed.
         // FR-8: the item is built first and each of its three sets is checked; only then the
-        // observer, the clear and the one write. (A real NSPasteboardItem cannot be made to refuse
-        // a set, so the order and the checks are held by this pin only.)
+        // observer, the clear and the one write. CO: the order is concealed type (sensitive only),
+        // marker type, text LAST -- one contiguous sequence, so no reordering of the three passes.
+        // (A real NSPasteboardItem cannot be made to refuse a set, so the checks are held by this
+        // pin only; the order is also held by the type-list cases in ClipboardSyncWriteTests.)
         #expect(clipOccurrences("let item = NSPasteboardItem() "
-            + "guard item.setString(text, forType: .string) else { return nil } "
-            + "guard item.setData(Self.markerPayload, forType: NSPasteboard.PasteboardType(markerType)) else { return nil } "
             + "if sensitive { guard item.setData(Self.markerPayload, forType: Self.concealedType) else { return nil } } "
+            + "guard item.setData(Self.markerPayload, forType: NSPasteboard.PasteboardType(markerType)) else { return nil } "
+            + "guard item.setString(text, forType: .string) else { return nil } "
             + "preparedOptionsObserver?(options) pasteboard.prepareForNewContents(with: options) "
             + "guard pasteboard.writeObjects([item]) else { return nil } return pasteboard.changeCount }", in: code) == 1)
         #expect(clipOccurrences("item.set", in: code) == 3)

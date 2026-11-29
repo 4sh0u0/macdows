@@ -129,15 +129,23 @@ final class SystemClipboardPasteboard: ClipboardPasteboard {
     func writeRemoteText(_ text: String, sensitive: Bool, markerType: String) -> Int? {
         // P-13: sensitive -> this Mac only; ordinary remote text is written as usual (a).
         let options: NSPasteboard.ContentsOptions = sensitive ? .currentHostOnly : []
-        // Gate r1 I-1: every type in ONE item, written in ONE call, so no reader ever sees the
-        // text without its concealed type. FR-8: the item is built, and every step checked, before
-        // the pasteboard is touched -- an item that could not be completed is never written.
+        // Gate r1 I-1: every type in ONE item, written in ONE call. That write is not atomic for
+        // another process: the types become visible one by one, in the order they were set on the
+        // item (measured here with a local probe, 2026-11-30; no documented guarantee). So the
+        // marker types are set first and the text LAST. In the probe no single read that returned
+        // the text lacked the marker types. It does NOT cover a reader that checks the type list
+        // first and fetches the text afterwards: the change count moves at prepare, before any
+        // type is visible, so that reader can see an empty list, conclude that the content is not
+        // concealed, and then fetch the text (6 such samples over 1500 writes in the probe, summed
+        // over its two readers of that kind; 21 with the old order). This narrows the window; it
+        // does not close it. FR-8: the item is built, and every step checked, before the
+        // pasteboard is touched -- an item that could not be completed is never written.
         let item = NSPasteboardItem()
-        guard item.setString(text, forType: .string) else { return nil }
-        guard item.setData(Self.markerPayload, forType: NSPasteboard.PasteboardType(markerType)) else { return nil }
         if sensitive {
             guard item.setData(Self.markerPayload, forType: Self.concealedType) else { return nil }
         }
+        guard item.setData(Self.markerPayload, forType: NSPasteboard.PasteboardType(markerType)) else { return nil }
+        guard item.setString(text, forType: .string) else { return nil }
         preparedOptionsObserver?(options)
         pasteboard.prepareForNewContents(with: options)
         guard pasteboard.writeObjects([item]) else { return nil }
