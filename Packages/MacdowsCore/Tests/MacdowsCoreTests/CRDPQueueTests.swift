@@ -667,45 +667,148 @@ struct CRDPQueueOutboundSingleThreadedTests {
 struct CRDPQueueStressTests {
     static let eventsPerProducer = 50_000
 
-    @Test("2 concurrent producers, main-thread draining loop: no loss, per-producer FIFO order preserved")
-    func controlLaneStress() {
-        let q = crdpq_control_create(nil, nil)
-        defer { crdpq_control_destroy(q) }
+    /// Per-producer count of `crdpq_post` calls that returned false. Each slot is written
+    /// once, by its own producer thread, just before that thread leaves the dispatch group;
+    /// the test reads it only after `DispatchGroup.wait` has returned. The lock is there
+    /// to make the class safely `Sendable`.
+    final class RejectTally: @unchecked Sendable {
+        private let lock = NSLock()
+        private var counts = [Int](repeating: 0, count: 2)
 
+        func record(producer: UInt32, rejected: Int) {
+            lock.lock(); defer { lock.unlock() }
+            counts[Int(producer)] = rejected
+        }
+
+        var perProducer: [Int] {
+            lock.lock(); defer { lock.unlock() }
+            return counts
+        }
+    }
+
+    /// Starts two producers on global queues, each posting `eventsPerProducer` events and
+    /// checking every `crdpq_post` result. Producer p encodes (p, sequence) into windowId:
+    /// producer 0 uses [0, 50_000), producer 1 uses [1_000_000, 1_050_000), disjoint ranges
+    /// so received events can be attributed back to their producer after interleaving.
+    /// Each producer leaves `group` only after its last post, and records its rejections
+    /// before leaving.
+    static func startProducers(posting q: OpaquePointer, into group: DispatchGroup, tally: RejectTally) {
         let boxedQ = UnsafeSendableBox(value: q)
-        let group = DispatchGroup()
         for producer: UInt32 in 0..<2 {
             group.enter()
             DispatchQueue.global().async {
-                for i: UInt32 in 0..<UInt32(Self.eventsPerProducer) {
-                    // Encode (producer, sequence) into windowId: producer 0 uses
-                    // [0, 50_000), producer 1 uses [1_000_000, 1_050_000) — disjoint
-                    // ranges so received events can be attributed back to their producer
-                    // after interleaving.
+                var rejected = 0
+                for i: UInt32 in 0..<UInt32(eventsPerProducer) {
                     var ev = makeWindowCreateEvent(windowId: producer * 1_000_000 + i)
-                    _ = crdpq_post(boxedQ.value, &ev)
+                    if !crdpq_post(boxedQ.value, &ev) { rejected += 1 }
                 }
+                tally.record(producer: producer, rejected: rejected)
                 group.leave()
             }
         }
+    }
+
+    /// The sequence numbers of `received` that belong to `producer`, in arrival order.
+    static func ownSequence(of producer: UInt32, in received: [UInt32]) -> [UInt32] {
+        let base = producer * 1_000_000
+        return received.compactMap { id -> UInt32? in
+            id >= base && id < base + UInt32(eventsPerProducer) ? id - base : nil
+        }
+    }
+
+    @Test("2 concurrent producers, main-thread draining loop: no loss, per-producer FIFO order preserved")
+    func controlLaneStress() throws {
+        // The default ceiling (65536 events per back buffer) is below the 100_000 events
+        // posted here: crdpq_post rejects and counts a post once the back buffer is at the
+        // ceiling and full, and how full it gets depends on how often the draining loop
+        // below runs between the producers' posts, which depends on machine load. With the
+        // default ceiling "no event lost" is therefore not an invariant of the contract.
+        // The ceiling here is the total number of events, so no post is rejected for being
+        // at the ceiling whatever the interleaving: neither buffer can hold more than
+        // 100_000 events. The only other rejection is a failed buffer growth under memory
+        // pressure; crdpq_post then also returns false and counts it in
+        // crdpq_dropped_count, so this test would fail on it, with the cause visible.
+        let total = 2 * Self.eventsPerProducer
+        let q = try #require(crdpq_control_create_with_max_capacity(nil, nil, total))
+        defer { crdpq_control_destroy(q) }
+
+        let group = DispatchGroup()
+        let tally = RejectTally()
+        Self.startProducers(posting: q, into: group, tally: tally)
 
         var received: [UInt32] = []
-        received.reserveCapacity(2 * Self.eventsPerProducer)
+        received.reserveCapacity(total)
         while group.wait(timeout: .now()) == .timedOut {
             received.append(contentsOf: drainToArray(q).map(\.payload.windowOrder.windowId))
         }
         // Producers have finished, but there may be a final unflushed batch.
         received.append(contentsOf: drainToArray(q).map(\.payload.windowOrder.windowId))
 
-        #expect(received.count == 2 * Self.eventsPerProducer, "no event may be lost or duplicated")
+        #expect(tally.perProducer == [0, 0], "no crdpq_post may be rejected below the ceiling")
+        #expect(crdpq_dropped_count(q) == 0, "nothing may be counted as dropped below the ceiling")
+        #expect(received.count == total, "no event may be lost or duplicated")
 
         for producer: UInt32 in 0..<2 {
-            let base = producer * 1_000_000
-            let ownSequence = received.compactMap { id -> UInt32? in
-                id >= base && id < base + UInt32(Self.eventsPerProducer) ? id - base : nil
-            }
+            let ownSequence = Self.ownSequence(of: producer, in: received)
             #expect(ownSequence.count == Self.eventsPerProducer, "producer \(producer) lost events")
             #expect(ownSequence == Array(0..<UInt32(Self.eventsPerProducer)), "producer \(producer)'s own events must arrive in FIFO order relative to each other, even though interleaved with the other producer's events")
+        }
+    }
+
+    @Test("2 concurrent producers past a ceiling, drained after both finish: accepted + rejected = posted, rejections counted, accepted events in per-producer order")
+    func controlLaneCeilingUnderConcurrency() throws {
+        // Nothing drains until both producers have finished, so the back buffer only fills:
+        // it doubles from 256 up to the ceiling (the last doubling is clamped to the ceiling
+        // when that is not a power of two) and then every further post is rejected. All posts
+        // run under the queue's lock, so exactly `ceiling` are accepted and the rest rejected
+        // whatever the interleaving of the producers. Two ceilings: the default one
+        // (crdpq_control_create, 65536) and an explicit one that is not a power of two.
+        let total = 2 * Self.eventsPerProducer
+        for ceiling in [65_536, 80_000] {
+            let q = try #require(ceiling == 65_536
+                ? crdpq_control_create(nil, nil)
+                : crdpq_control_create_with_max_capacity(nil, nil, ceiling))
+            defer { crdpq_control_destroy(q) }
+
+            let group = DispatchGroup()
+            let tally = RejectTally()
+            Self.startProducers(posting: q, into: group, tally: tally)
+            group.wait()
+
+            let received = drainToArray(q).map(\.payload.windowOrder.windowId)
+            let rejected = tally.perProducer
+
+            #expect(received.count == ceiling, "ceiling \(ceiling): the back buffer holds exactly the ceiling when nothing drains")
+            #expect(rejected[0] + rejected[1] == total - ceiling, "ceiling \(ceiling): accepted + rejected must equal posted")
+            #expect(crdpq_dropped_count(q) == total - ceiling, "ceiling \(ceiling): every rejection must be counted in crdpq_dropped_count")
+            #expect(crdpq_seal_rejected_count(q) == 0, "ceiling \(ceiling): an overflow rejection must not leak into the seal counter")
+
+            // Nothing drains while the buffer fills, so a producer's post is accepted only
+            // before the buffer is full and every later one is rejected: what a producer got
+            // accepted is a prefix of its own sequence, in order, with no gap or repeat.
+            for producer: UInt32 in 0..<2 {
+                let ownSequence = Self.ownSequence(of: producer, in: received)
+                let acceptedCount = Self.eventsPerProducer - rejected[Int(producer)]
+                #expect(ownSequence == Array(0..<UInt32(acceptedCount)), "ceiling \(ceiling): producer \(producer)'s accepted events must be its first \(acceptedCount), in order")
+            }
+
+            // The drain above swapped the back buffer: producers now write into the other
+            // buffer, which has never held an event, while the one that was filled to the
+            // ceiling became the front buffer. A post now therefore says nothing about
+            // whether the drain reset the filled buffer. So: post once into the other
+            // buffer and drain it (that swaps the back buffer back to the filled one), then
+            // post once more, which lands in the buffer that was filled to the ceiling, and
+            // drain again.
+            var first = makeWindowCreateEvent(windowId: 2_000_000)
+            #expect(crdpq_post(q, &first), "ceiling \(ceiling): a post after the drain must be accepted")
+            let afterFirst = drainToArray(q).map(\.payload.windowOrder.windowId)
+            #expect(afterFirst == [2_000_000], "ceiling \(ceiling): the drain after the first re-post must deliver exactly that event")
+
+            var second = makeWindowCreateEvent(windowId: 2_000_001)
+            #expect(crdpq_post(q, &second), "ceiling \(ceiling): a post into the buffer that was filled to the ceiling must be accepted once it has been drained")
+            let afterSecond = drainToArray(q).map(\.payload.windowOrder.windowId)
+            #expect(afterSecond == [2_000_001], "ceiling \(ceiling): the buffer that was filled to the ceiling must hold only the new event")
+            #expect(crdpq_dropped_count(q) == total - ceiling, "ceiling \(ceiling): an accepted post must not bump the dropped count")
         }
     }
 
