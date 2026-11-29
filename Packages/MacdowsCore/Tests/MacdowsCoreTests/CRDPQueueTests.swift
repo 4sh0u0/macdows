@@ -23,23 +23,39 @@ final class CRDPQAtomicCounter: @unchecked Sendable {
     }
 }
 
-/// Thread-safe `[UInt32: UInt32]`, used to record "the highest generation ever published
-/// for this surfaceId" from multiple producer threads, so the frame-lane stress test can
-/// assert the C layer's last-writer-wins result against an independently-tracked ground
-/// truth.
-final class CRDPQMaxTracker: @unchecked Sendable {
+/// Per-producer record of "the generation this producer published last for each
+/// surfaceId", plus how many of its publishes the C layer rejected. Each producer fills
+/// its own entry from its own thread, where its publishes are sequential, so the value is
+/// exact. The frame-lane stress test uses these to bound each slot's settled value to
+/// the two producers' last publishes to it; on its own that bound does not catch a whole
+/// producer's writes being dropped (the survivor's last publish is still in the set),
+/// which the test's sequential follow-up publish from the joining thread covers (that
+/// step also catches a lane that overwrites only with a higher generation).
+///
+/// Why not "the highest generation ever published": taking a generation and publishing
+/// it are two separate steps, so a producer can take a lower generation, be preempted
+/// while the other producer takes and publishes a higher one, and only then publish its
+/// own. The slot then legitimately holds the lower one (last writer wins, not highest
+/// generation wins), which a max-based oracle misreports as a failure.
+final class CRDPQLastPublishLog: @unchecked Sendable {
     private let lock = NSLock()
-    private var maxima: [UInt32: UInt32] = [:]
+    private var lastByProducer: [Int: [UInt32: UInt32]] = [:]
+    private var rejectedByProducer: [Int: Int] = [:]
 
-    func record(surfaceId: UInt32, generation: UInt32) {
+    func store(producer: Int, lastPublished: [UInt32: UInt32], rejected: Int) {
         lock.lock(); defer { lock.unlock() }
-        if let existing = maxima[surfaceId], existing >= generation { return }
-        maxima[surfaceId] = generation
+        lastByProducer[producer] = lastPublished
+        rejectedByProducer[producer] = rejected
     }
 
-    func max(surfaceId: UInt32) -> UInt32? {
+    func lastPublished(producer: Int) -> [UInt32: UInt32]? {
         lock.lock(); defer { lock.unlock() }
-        return maxima[surfaceId]
+        return lastByProducer[producer]
+    }
+
+    func rejected(producer: Int) -> Int? {
+        lock.lock(); defer { lock.unlock() }
+        return rejectedByProducer[producer]
     }
 }
 
@@ -700,40 +716,93 @@ struct CRDPQueueStressTests {
 
         let surfaceCount: UInt32 = 16
         let publishesPerProducer = 20_000
-        let generationSource = CRDPQAtomicCounter() // shared, monotonic across both threads
-        let tracker = CRDPQMaxTracker()
+        let producerCount = 2
+        // Shared and monotonic across both threads, so every publish carries a distinct
+        // generation and a settled value can be attributed to exactly one publish.
+        let generationSource = CRDPQAtomicCounter()
+        // Generations 1...followUpReserve are kept for the follow-up publish below, so the
+        // producers start above them: every producer generation is > followUpReserve.
+        let followUpReserve: UInt32 = 1_000
+        for _ in 0..<followUpReserve { _ = generationSource.increment() }
+        let log = CRDPQLastPublishLog()
         let boxedF = UnsafeSendableBox(value: f)
 
         let group = DispatchGroup()
-        for _ in 0..<2 {
+        for producer in 0..<producerCount {
             group.enter()
             DispatchQueue.global().async {
+                var lastPublished: [UInt32: UInt32] = [:]
+                var rejected = 0
                 for i in 0..<publishesPerProducer {
                     let surfaceId = UInt32(i) % surfaceCount
                     let generation = generationSource.increment()
-                    tracker.record(surfaceId: surfaceId, generation: generation)
-                    crdpq_frame_publish(boxedF.value, surfaceId, generation)
+                    if !crdpq_frame_publish(boxedF.value, surfaceId, generation) {
+                        rejected += 1
+                    }
+                    // Recorded after the publish returns, on the publishing thread: within
+                    // one producer, publishes are sequential, so this is exactly the
+                    // generation of this producer's last publish to surfaceId.
+                    lastPublished[surfaceId] = generation
                 }
+                log.store(producer: producer, lastPublished: lastPublished, rejected: rejected)
                 group.leave()
             }
         }
         group.wait()
 
-        // Drain whatever's left dirty so a final peek reflects settled state (peek itself
-        // doesn't require a prior consume — publish already writes the slot's value
-        // unconditionally — but draining first exercises crdpq_frame_consume under the
-        // same contention this test is about, rather than only testing peek in isolation).
-        _ = crdpq_frame_consume(f, nil, nil)
+        for producer in 0..<producerCount {
+            #expect(log.rejected(producer: producer) == 0, "producer \(producer): the frame lane rejected publishes")
+        }
 
+        // Once both producers are done, the slot's final write is the last publish to it
+        // by one of them, i.e. one producer's last publish to that surfaceId. Which one
+        // depends on the interleaving, so this check accepts either. It catches a value
+        // nobody published, a value from another surfaceId's slot, and an intermediate
+        // (overwritten) generation of either producer. It does NOT catch one producer's
+        // writes being dropped as a whole: the other producer's last publish is then
+        // still in the set. The follow-up publish below covers that.
         for surfaceId in 0..<surfaceCount {
-            guard let expected = tracker.max(surfaceId: surfaceId) else {
-                Issue.record("surface \(surfaceId) was never recorded by the test's own tracker")
-                continue
+            var candidates: [UInt32] = []
+            for producer in 0..<producerCount {
+                guard let last = log.lastPublished(producer: producer)?[surfaceId] else {
+                    Issue.record("surface \(surfaceId): producer \(producer) recorded no publish")
+                    continue
+                }
+                candidates.append(last)
             }
             var found = false
             let actual = crdpq_frame_peek(f, surfaceId, &found)
             #expect(found)
-            #expect(actual == expected, "surface \(surfaceId): expected the highest-generation publish (\(expected)) to win, got \(actual)")
+            #expect(candidates.contains(actual), "surface \(surfaceId): expected one producer's last publish (one of \(candidates)) to win, got \(actual)")
+        }
+
+        // Follow-up writer: after group.wait() both producers have returned from every
+        // publish, so this thread is the only writer left and its publish is the last one
+        // for every surfaceId; the slot must hold exactly it. Its generation is
+        // surfaceId + 1: distinct per surfaceId, and lower than every producer generation
+        // (those are all > followUpReserve). Two things fail here:
+        // - a frame lane that drops another thread's publish to a slot that is still dirty
+        //   from the producers (this runs before consume), e.g. a whole producer's writes;
+        // - a frame lane that overwrites only when the new generation is higher, since the
+        //   contract is that the last publish overwrites unconditionally.
+        var followUp: [UInt32: UInt32] = [:]
+        for surfaceId in 0..<surfaceCount {
+            let generation = surfaceId + 1
+            followUp[surfaceId] = generation
+            #expect(crdpq_frame_publish(f, surfaceId, generation), "surface \(surfaceId): follow-up publish rejected")
+            var found = false
+            let actual = crdpq_frame_peek(f, surfaceId, &found)
+            #expect(found)
+            #expect(actual == generation, "surface \(surfaceId): follow-up publish (\(generation)) did not take, got \(actual)")
+        }
+
+        // consume clears only the dirty flags; the settled value must survive it.
+        _ = crdpq_frame_consume(f, nil, nil)
+        for surfaceId in 0..<surfaceCount {
+            var found = false
+            let actual = crdpq_frame_peek(f, surfaceId, &found)
+            #expect(found)
+            #expect(actual == followUp[surfaceId], "surface \(surfaceId): value changed by consume, expected \(followUp[surfaceId] ?? 0), got \(actual)")
         }
     }
 }
