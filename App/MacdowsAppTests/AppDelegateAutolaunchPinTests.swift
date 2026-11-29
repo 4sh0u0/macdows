@@ -470,6 +470,14 @@ struct AppDelegateAutolaunchPinTests {
     /// and `applicationWillTerminate` are unchanged; no `@objc` was added. It now folds to 55944
     /// characters, +1313.
     ///
+    /// RE-FROZEN by lane -bh (the boundary refusal hint): in `connectTapped`'s `.refusedByBoundary`
+    /// arm one statement is added after the unchanged status-line assignment
+    /// (`self.showBoundaryRefusalHint(refusal)`, pinned in `BoundaryRefusalHintPinTests`), and
+    /// `showBoundaryRefusalHint` is a new private function with a four-line comment, placed before
+    /// `showPinUnavailable`. Pin 6 (c) above gained the same statement. `drainTick`, `applyShell`,
+    /// `beginSession`, `tearDownSession`, `endSessionTapped` and `applicationWillTerminate` are
+    /// unchanged; no `@objc` was added. It now folds to 56604 characters, +660.
+    ///
     /// The "net folded edit" above is the folded-length delta for each re-freeze, which is what the
     /// length chain below already checks; it is not a token-by-token added/removed count -- those
     /// depend on the diff algorithm and separator convention used to produce them, so this pin does
@@ -485,9 +493,9 @@ struct AppDelegateAutolaunchPinTests {
     /// expected to re-freeze this constant in the same commit that makes the edit, and the length
     /// below is here so that such a re-freeze can be sanity-checked (a length that MOVED by the size
     /// of the edit is a re-freeze; a length that moved by 22638 is a needle that stopped matching).
-    private static let foldedTailLength = 55944
+    private static let foldedTailLength = 56604
     private static let foldedTailSHA256 =
-        "15a32b01f55e036a36be7127caf07e1db0fbcbbc33d65f3a7f699e76f54f5289"
+        "92f0ad729fa517d20d7aed61e63c4385529f01bb86fe94414bfd828cb443a384"
 
     @Test("connectTapped to end-of-file is byte-identical to its last deliberate freeze")
     func theRestOfTheFileIsUnchanged() throws {
@@ -604,6 +612,7 @@ struct AppDelegateAutolaunchPinTests {
             of: "boundary: { LabBoundary.check(host: $0) } ) } guard let self else { return } self.isCheckingBoundary = false switch preflight { "
                 + "case .refusedByBoundary(let refusal): "
                 + "self.statusLabel.stringValue = LabBoundary.refusalLine(host: address, refusal: refusal) "
+                + "self.showBoundaryRefusalHint(refusal) "
                 + "self.connectButton.isEnabled = true "
                 + "self.chainEnded() "
                 + "case .pinUnavailable(let status): "

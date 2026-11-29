@@ -433,6 +433,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			switch preflight {
 			case .refusedByBoundary(let refusal):
 				self.statusLabel.stringValue = LabBoundary.refusalLine(host: address, refusal: refusal)
+				self.showBoundaryRefusalHint(refusal)
 				self.connectButton.isEnabled = true
 				self.chainEnded()
 			case .pinUnavailable(let status):
@@ -1174,6 +1175,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			},
 			learnMore: { [weak self] in self?.mainWindow.showKeyboardPage() }
 		)
+	}
+
+	/// The boundary gate refused, and the boundary file could change that: a banner saying which file,
+	/// which key and how the value is written. The status line above it stays as it was. Cleared by
+	/// the next press's `clearBanners()`; the hint takes no address and logs nothing.
+	private func showBoundaryRefusalHint(_ refusal: LabBoundary.Refusal) {
+		let model = BoundaryRefusalHint.model(
+			for: refusal, defaultPath: LabBoundary.defaultBoundaryFilePath(), home: NSHomeDirectory(),
+			dismiss: { [weak self] in self?.mainWindow.removeBanner(id: BoundaryRefusalHint.bannerID) })
+		if let model { mainWindow.showBanner(model) }
 	}
 
 	/// ADR-0024 D-3′: the pin item could not be read -- no connection, no first-use sheet, no retry.
