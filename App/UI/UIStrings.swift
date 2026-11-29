@@ -144,6 +144,16 @@ enum UIStrings {
         String(format: Bundle.main.localizedString(forKey: "pu_t", value: "Can’t read the pinned fingerprint of %@", table: nil), host)
     }
     static var pinUnavailableBody: String { String(localized: "pu_b", defaultValue: "Macdows could not read this host’s pinned certificate fingerprint from your Keychain, so it did not connect. Allow Macdows to use the Keychain item, then connect again.", comment: "Pin unavailable banner: body (slice 1)") }
+    /// The boundary gate refused an address that a boundary file could allow: title of the hint banner.
+    static var boundaryRefusalTitle: String { String(localized: "bh_t", defaultValue: "This address is not allowed by the boundary file", comment: "Boundary refusal banner: title") }
+    /// `%1$@` is the boundary file's path (home shown as `~`), `%2$@` the key the file holds. Both are
+    /// data and are never translated; the example network is a documentation address. `nameNote` adds
+    /// the one sentence that only the "outside the allowed ranges" refusal needs (`bh_x`).
+    static func boundaryRefusalBody(path: String, key: String, nameNote: Bool = false) -> String {
+        let body = String(format: Bundle.main.localizedString(forKey: "bh_b", value: "Macdows connects only to hosts inside the networks listed in %1$@. Create that file and its folder if they are missing, with one line like this: %2$@='192.0.2.0/24'. Write the key as shown, but replace the example range with the network your host is in; put no spaces around =, separate several ranges with spaces, use straight quotes with nothing after the closing quote, and save as plain text. Then connect again.", table: nil), path, key)
+        return nameNote ? body + boundaryRefusalNameNote : body
+    }
+    static var boundaryRefusalNameNote: String { String(localized: "bh_x", defaultValue: " If you entered a name, every address it resolves to, IPv6 included, must be inside a listed range.", comment: "Boundary refusal banner: extra sentence when the target is outside the ranges; starts with a space in en") }
     static var unsupportedRouteBody: String { String(localized: "cf_route_b", defaultValue: "The connection was redirected or went through a gateway, which Macdows does not support, so it did not connect.", comment: "Certificate banner: redirect / gateway route refused (slice 1)") }
 
     // MARK: Certificate sheet (§4.4)

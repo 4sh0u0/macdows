@@ -622,6 +622,75 @@
         }
       }
     },
+    "bh_b" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Macdows connects only to hosts inside the networks listed in %1$@. Create that file and its folder if they are missing, with one line like this: %2$@='192.0.2.0/24'. Write the key as shown, but replace the example range with the network your host is in; put no spaces around =, separate several ranges with spaces, use straight quotes with nothing after the closing quote, and save as plain text. Then connect again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Macdows は、%1$@ に記載されたネットワーク内のホストにのみ接続します。このファイルとそのフォルダがなければ作成し、次の 1 行を書いてください: %2$@='192.0.2.0/24'。キー名は例のとおりに書き、例の範囲は書き方の見本なので、お使いのホストがあるネットワークに置き換え、= の前後に空白を入れず、複数の範囲はスペースで区切り、半角の引用符を使い、閉じ引用符のあとには何も書かず、プレーンテキストで保存してください。そのあと、もう一度接続してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Macdows 只连接 %1$@ 中所列网络内的主机。若该文件或其所在文件夹不存在，请新建，并写入一行：%2$@='192.0.2.0/24'。键名照例子原样书写，但例子里的范围只是写法示意，须换成你的主机所在的网络；= 两边不留空格，多个范围用空格分隔，引号用半角、右引号之后不写任何内容，并存为纯文本。然后再次连接。"
+          }
+        }
+      }
+    },
+    "bh_t" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This address is not allowed by the boundary file"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアドレスは境界ファイルで許可されていません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "边界文件不允许连接此地址"
+          }
+        }
+      }
+    },
+    "bh_x" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " If you entered a name, every address it resolves to, IPv6 included, must be inside a listed range."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名前を入力した場合は、その名前が解決されるすべてのアドレス（IPv6 を含む）が、記載された範囲内にある必要があります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果填的是主机名，它解析出的每个地址（包括 IPv6）都必须在所列范围内。"
+          }
+        }
+      }
+    },
     "cancel" : {
       "extractionState" : "manual",
       "localizations" : {
