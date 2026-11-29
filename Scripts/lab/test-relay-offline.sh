@@ -1421,6 +1421,36 @@ else
 	fail "$CASE:$reasons"
 fi
 
+# 14f2. Each ||alias job and its full-path twin differ in PROGRAM only. The twin exists because
+#       '||alias' resolves only inside the matrix Enforce window; a twin that drifted in CMDARGS or
+#       TIMEOUT would no longer be a run of the same job. Compared line by line after dropping
+#       comments and the PROGRAM line; the twin's PROGRAM is one assignment with no `||` in it
+#       (the comment header may mention the alias form). readback-path must also use the very same
+#       PROGRAM text as stage-path (one powershell.exe path for every full-path powershell job).
+#       Red when a twin file goes missing, a CMDARGS/TIMEOUT line differs, or PROGRAM goes back to
+#       an alias.
+twin_body() { grep -v -e '^#' -e '^PROGRAM=' "$1"; } # <job file>: the non-comment, non-PROGRAM lines
+twin_program() { grep '^PROGRAM=' "$1"; }           # <job file>: the PROGRAM line(s), verbatim
+begin '14f2 job twins differ in PROGRAM only'
+reasons=''
+for pair in stage:stage-path logoff:logoff-path readback:readback-path; do
+	base="$LAB/jobs/${pair%%:*}.env"; twin="$LAB/jobs/${pair##*:}.env"
+	if [ ! -f "$base" ] || [ ! -f "$twin" ]; then reasons="$reasons ${pair}:file-missing;"; continue; fi
+	[ -n "$(twin_body "$twin")" ] || reasons="$reasons ${pair}:twin-body-empty;"
+	[ "$(twin_body "$base")" = "$(twin_body "$twin")" ] || reasons="$reasons ${pair}:keys-differ;"
+	[ "$(twin_program "$twin" | grep -c '')" = 1 ] || reasons="$reasons ${pair}:twin-program-lines!=1;"
+	case "$(twin_program "$twin")" in *'||'*) reasons="$reasons ${pair}:twin-program-has-alias;" ;; esac
+	case "$(twin_program "$base")" in "PROGRAM='||"*) ;; *) reasons="$reasons ${pair}:base-program-not-alias;" ;; esac
+done
+[ -f "$LAB/jobs/readback-path.env" ] && [ -f "$LAB/jobs/stage-path.env" ] \
+	&& [ "$(twin_program "$LAB/jobs/readback-path.env")" = "$(twin_program "$LAB/jobs/stage-path.env")" ] \
+	|| reasons="$reasons readback-path:program-differs-from-stage-path;"
+if [ -z "$reasons" ]; then
+	pass "$CASE: stage-path, logoff-path and readback-path match their ||alias jobs in every key but PROGRAM; their PROGRAM is one full-path line without ||; readback-path PROGRAM is stage-path's"
+else
+	fail "$CASE:$reasons"
+fi
+
 # 14g. Byte fidelity on the REWRITE path (gate r1 I-1). 14c's log has no Logon line, so the relay
 #      never writes it back and 14c cannot see what the filter does to bytes; here both logon lines
 #      are present and the fixture carries a CR, tabs, printf directives, backslashes, multi-byte
@@ -2007,7 +2037,7 @@ fi
 
 # Every case must have reported (review r2 B1): a case that neither passed nor failed would
 # otherwise vanish from the tally with exit 0.
-EXPECTED_CASES=63
+EXPECTED_CASES=64
 if [ $((PASSES + FAILURES)) -ne "$EXPECTED_CASES" ]; then
 	fail "case tally: $((PASSES + FAILURES)) cases reported, expected $EXPECTED_CASES -- a case produced no verdict"
 fi
