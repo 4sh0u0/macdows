@@ -20,8 +20,10 @@ import AppKit
 ///    row) gives New Host…, Edit Host…, Connect and View ▸ Show Hosts their actions -- nil-target
 ///    selectors the Hosts window's controller implements (`newHostAction` …); Connect presses the
 ///    App's own Connect button from there, so there is still one connect path. The menu structure
-///    and every key equivalent are unchanged. The three Help items have no action (their
-///    content belongs to Phase 4, UI-1 §9), so AppKit keeps them disabled. Nothing here reaches
+///    and every key equivalent are unchanged. Of the three Help items, Macdows Help and
+///    Keyboard Shortcuts have no action, so AppKit keeps them disabled; Acknowledgements has
+///    `showAcknowledgements:` and no key equivalent, and `bindShowHosts` binds it to the Hosts
+///    window's controller, which opens the third-party notices window. Nothing here reaches
 ///    `connectTapped` or the registry's reconnect seam.
 ///  - The key equivalents of the four Mac-reserved items come from `LocalKeyEquivalent`, the
 ///    same constant `RemoteWindowContentView` decides its claims with (adr/0022 D-3). Every other
@@ -29,18 +31,18 @@ import AppKit
 ///    key remote window before the menu bar sees it (adr/0022 D-2 B), so it only acts while a Mac
 ///    window is key or when the item is chosen with the pointer.
 ///  - File ▸ Close Window ⌘W (UI-1 spec §6.1; adr/0022 §3 ⌘W row, "② adds Close Window") closes
-///    the key Mac window -- the Hosts window or Settings -- and nothing else. The reason it was
-///    deferred (on the scaffold window ⌘W closed the last window and terminated the App) is gone
-///    since slice ①: the App no longer terminates after its last window closes, and both Mac
-///    windows only order out (`isReleasedWhenClosed = false`) and come back through View ▸ Show
-///    Hosts, the status item, a Dock reopen or ⌘,. Its action is NOT AppKit's `performClose:`: a
-///    `performClose:` item with ⌘W makes AppKit inject an alternate ⌥⌘W Close All (`closeAll:`,
-///    enabled even while a remote window is key, closing every titled window). `closeKeyWindow:`
-///    is our own nil-target selector, implemented by the two Mac window controllers (each calls
-///    `performClose` on its own window and validates the item only while that window is key), so
-///    nothing is injected and a remote window -- whose chain implements no `closeKeyWindow:` --
-///    leaves the item grey. ⌘W on a key remote window is still claimed by its content view and
-///    sent as SC_CLOSE (adr/0022 D-3); the reserved set is unchanged.
+///    the key Mac window -- the Hosts window, Settings or Acknowledgements -- and nothing else.
+///    The reason it was deferred (on the scaffold window ⌘W closed the last window and terminated
+///    the App) is gone since slice ①: the App no longer terminates after its last window closes,
+///    and the Hosts and Settings windows only order out (`isReleasedWhenClosed = false`) and come
+///    back through View ▸ Show Hosts, the status item, a Dock reopen or ⌘,. Its action is NOT
+///    AppKit's `performClose:`: a `performClose:` item with ⌘W makes AppKit inject an alternate
+///    ⌥⌘W Close All (`closeAll:`, enabled even while a remote window is key, closing every titled
+///    window). `closeKeyWindow:` is our own nil-target selector, implemented by the Mac window
+///    controllers (each calls `performClose` on its own window and validates the item only while
+///    that window is key), so nothing is injected and a remote window -- whose chain implements
+///    no `closeKeyWindow:` -- leaves the item grey. ⌘W on a key remote window is still claimed by
+///    its content view and sent as SC_CLOSE (adr/0022 D-3); the reserved set is unchanged.
 ///  - `install(on:)` turns automatic window tabbing off before handing the menus over, so AppKit
 ///    never injects its tab items (Show Previous / Next Tab ⌃⇧⇥ / ⌃⇥, Show Tab Bar, …) into Window
 ///    / View. A matching item swallows its key even while disabled, so with them a key remote
@@ -188,7 +190,8 @@ enum MainMenu {
         ))
         mainMenu.addItem(topLevel(windowMenu.title, submenu: windowMenu))
 
-        // Help (adr/0022 slice ②): all three items wait for later slices.
+        // Help (adr/0022 slice ②): Macdows Help and Keyboard Shortcuts have no action yet;
+        // Acknowledgements opens the third-party notices (`acknowledgementsAction`).
         let helpMenu = NSMenu(title: String(localized: "m_help", defaultValue: "Help", comment: "Main menu: Help menu"))
         helpMenu.addItem(item(
             String(localized: "m_help_item", defaultValue: "Macdows Help", comment: "Help menu: Macdows Help item"),
@@ -200,7 +203,7 @@ enum MainMenu {
         ))
         helpMenu.addItem(item(
             String(localized: "m_ack", defaultValue: "Acknowledgements", comment: "Help menu: Acknowledgements item"),
-            action: nil
+            action: acknowledgementsAction
         ))
         mainMenu.addItem(topLevel(helpMenu.title, submenu: helpMenu))
 
@@ -229,9 +232,12 @@ enum MainMenu {
     static let showHostsAction = NSSelectorFromString("showHosts:")
     /// Macdows ▸ Settings… (⌘,; UI slice ③): the Hosts window's controller opens the Settings window.
     static let settingsAction = NSSelectorFromString("showSettings:")
+    /// Help ▸ Acknowledgements: the Hosts window's controller opens the third-party notices window.
+    static let acknowledgementsAction = NSSelectorFromString("showAcknowledgements:")
     /// File ▸ Close Window (⌘W; UI-9): closes the key Mac window. Implemented by
-    /// `MainWindowController` and `SettingsWindowController`, never by a remote window; not
-    /// `performClose:`, so AppKit injects no ⌥⌘W Close All (see the type doc).
+    /// `MainWindowController`, `SettingsWindowController` and `AcknowledgementsWindowController`,
+    /// never by a remote window; not `performClose:`, so AppKit injects no ⌥⌘W Close All (see the
+    /// type doc).
     static let closeWindowAction = NSSelectorFromString("closeKeyWindow:")
 
     /// Gate r1 I-2: View ▸ Show Hosts must reach the Hosts window while that window is closed, and
@@ -243,12 +249,16 @@ enum MainMenu {
     /// UI slice ③: Settings… needs the same thing (⌘, must open Settings while a remote window or
     /// no window is key), and it opens through the same controller, so this binds it too. The
     /// App's single call site is unchanged.
+    ///
+    /// Help ▸ Acknowledgements opens through the same controller and has to work while no
+    /// Macdows window is key, so this binds it too.
     @discardableResult
     static func bindShowHosts(in mainMenu: NSMenu?, to target: AnyObject) -> Bool {
         let items = mainMenu?.items.compactMap(\.submenu).flatMap(\.items) ?? []
         guard let showHosts = items.first(where: { $0.action == showHostsAction }) else { return false }
         showHosts.target = target
         settingsItem(in: mainMenu)?.target = target
+        items.first(where: { $0.action == acknowledgementsAction })?.target = target
         return true
     }
 

@@ -33,8 +33,9 @@ and allow-list your host (see the first known issue below).
   dynamically, but the client does not negotiate H264 with the host yet.
 - **Phase 3** (hardening) is in progress. Delivered so far: HiDPI on a single display,
   automatic reconnect after a dropped connection, an app shell (host list and editor,
-  settings, certificate confirmation, and a start panel opened from the Dock icon; the
-  Help menu items are placeholders), and input-method and keyboard handling. Audio
+  settings, certificate confirmation, and a start panel opened from the Dock icon; in the
+  Help menu, Acknowledgements shows the third-party notices and the other two items have no
+  action), and input-method and keyboard handling. Audio
   playback and a plain-text clipboard are wired up but not yet verified on a real host.
   Not done yet: multi-monitor, drag and drop, and systematic compatibility testing.
 

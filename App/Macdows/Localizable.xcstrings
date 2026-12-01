@@ -530,6 +530,30 @@
         }
       }
     },
+    "ack_missing" : {
+      "comment" : "Acknowledgements window: shown instead of the notices when the file cannot be read",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The third-party notices could not be read from this copy of Macdows."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このコピーの Macdows からサードパーティの通知を読み込めませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法从这份 Macdows 中读取第三方声明。"
+          }
+        }
+      }
+    },
     "add_host" : {
       "extractionState" : "manual",
       "localizations" : {

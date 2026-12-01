@@ -529,15 +529,42 @@ struct AppDelegateAutolaunchPinTests {
     ///      pins' count. Only `.ready` starts a chain.
     ///
     /// MUST-RED for: any plaintext-file read reintroduced into the App, the preflight moved onto the
-    /// main actor, a no-session arm that forgets to re-enable Connect, and an arm that starts a
-    /// session on a refusal.
+    /// main actor, a no-session arm that forgets to re-enable Connect, an arm that starts a
+    /// session on a refusal, and, for the third admitted reader below, any of the text shapes its
+    /// pins count changing: a listed reading spelling appearing a second time in its file, the
+    /// `loadText` signature or its count of two, a second binding of `noticesURL`, the default URL's
+    /// getter text, or the class named outside its own file anywhere but the one argument-free
+    /// construction in the Hosts window's controller.
     ///
     /// A LIMIT of (a), registered by UI-6 gate r1 m-7: it counts literal names, and a name built by
     /// concatenation (`"host" + ".env"`) does not contain them -- r1's mutant M13c read the file that
     /// way from `ConnectFlow.swift` and survived. (a′) closes that with CALL shapes instead of
-    /// names: outside `HostRecordStore` (`App/UI/Hosts/HostRecord.swift`, the App's one file it
-    /// reads, its own JSON) no product source may call a file-reading API at all, whatever path it
-    /// builds.
+    /// names: outside three admitted readers no product source may call a file-reading API at all,
+    /// whatever path it builds. The three, each admitted by exact path with one read inside its own
+    /// class: `HostRecordStore` (`App/UI/Hosts/HostRecord.swift`, its own JSON), `LaunchItemStore`
+    /// (`App/UI/StartPanel/LaunchItemStore.swift`, its own JSON), and
+    /// `AcknowledgementsWindowController` (`App/UI/Acknowledgements/`), which reads the third-party
+    /// notices the App bundle carries -- not a setting and not a credential. What the pins below
+    /// count in its file: `private static func loadText(from url: URL?) -> String?` once, the call
+    /// `Self.loadText(from: noticesURL)` once and `loadText` twice in all; `noticesURL` twice (the
+    /// parameter and that call); the getter of the default URL, frozen as the one expression
+    /// `Bundle.main.url(forResource: resourceName, withExtension: resourceExtension)`; one listed
+    /// reading call and none of the other listed spellings. Outside its file the scanned sources
+    /// name the class once, as `AcknowledgementsWindowController()` in `MainWindowController.swift`.
+    /// The general count also has `contents(atPath`, the Swift spelling of `contentsAtPath`.
+    ///
+    /// LIMITS of the third admission, registered (text counts, not run-time facts):
+    ///  - a rebinding of the init's parameter `noticesURL` is caught only because it repeats that
+    ///    literal name; the pins follow no data flow. A shadowing of `loadText`'s own parameter
+    ///    `url` inside its body is caught by no pin (besides the file-wide spelling counts, only its
+    ///    signature and its `guard` line are pinned as text), and is a registered limit;
+    ///  - what the bundle lookup returns at run time is not checked, only the getter's text;
+    ///  - a reading API outside the lists (for example `open` with `mmap`, or a child process such
+    ///    as `/bin/cat`) is not counted, in this file or in a second type added to it;
+    ///  - a protocol extension in this file that reads through such an unlisted API is reachable
+    ///    from other files without naming the class.
+    /// Two gates have each found a batch of bypasses of this one kind; more words in the lists will
+    /// not close the kind, so these are left as limits.
     @Test("ADR-0024 D-9: the App reads no plaintext credential file, and the Connect preflight is off-main and hands the button back")
     func theConnectPressReadsNoFileAndEveryFailureReEnablesConnect() throws {
         // (a)
@@ -559,13 +586,18 @@ struct AppDelegateAutolaunchPinTests {
         var fileReaders = 0
         var readsInStore = 0
         var readsInLaunchItems = 0
+        var readsInAcknowledgements = 0
+        var acknowledgementsNamedIn: [String] = []
         for directory in ["App/Macdows", "App/UI", "App/Security", "App/SessionControl", "App/RemoteWindowRendering"] {
             let root = repoRoot().appendingPathComponent(directory)
             guard let walker = FileManager.default.enumerator(atPath: root.path) else { continue }
             for case let entry as String in walker where entry.hasSuffix(".swift") {
                 let path = "\(directory)/\(entry)"
                 let code = autolaunchCodeOnly(try autolaunchRawSource(path))
-                let count = ["contentsOfFile:", "contentsOf:", "contentsAtPath", "FileHandle(forReadingAtPath",
+                if path != "App/UI/Acknowledgements/AcknowledgementsWindowController.swift" {
+                    acknowledgementsNamedIn += Array(repeating: path, count: autolaunchOccurrences(of: "AcknowledgementsWindowController", in: code))
+                }
+                let count = ["contentsOfFile:", "contentsOf:", "contentsAtPath", "contents(atPath", "FileHandle(forReadingAtPath",
                              "FileHandle(forReadingFrom", "fopen("].reduce(0) { $0 + autolaunchOccurrences(of: $1, in: code) }
                 if path == "App/UI/Hosts/HostRecord.swift" {
                     readsInStore = count
@@ -573,7 +605,7 @@ struct AppDelegateAutolaunchPinTests {
                     let read = try autolaunchIndex(of: "Data(contentsOf: fileURL)", in: code)
                     #expect(store < read, "the one read is HostRecordStore's")
                 } else if path == "App/UI/StartPanel/LaunchItemStore.swift" {
-                    // ADR-0025 R-6 (a-1 commit 2): the App's second and last file read -- the start
+                    // ADR-0025 R-6 (a-1 commit 2): the App's second file read -- the start
                     // panel's own `launch-items.json`, beside `hosts.json`, holding display names,
                     // programs, arguments and times and nothing that signs in. Admitted by exact path
                     // and the same shape as the host store's: one read, inside its own store class.
@@ -581,6 +613,15 @@ struct AppDelegateAutolaunchPinTests {
                     let store = try autolaunchIndex(of: "final class LaunchItemStore", in: code)
                     let read = try autolaunchIndex(of: "Data(contentsOf: fileURL)", in: code)
                     #expect(store < read, "the one read is LaunchItemStore's")
+                } else if path == "App/UI/Acknowledgements/AcknowledgementsWindowController.swift" {
+                    // The third file read: the bundled THIRD_PARTY_NOTICES.md shown by Help ▸
+                    // Acknowledgements. Same shape as the two stores: one read, inside its own class;
+                    // what it may read is held below, after the walk.
+                    readsInAcknowledgements = count
+                    let owner = try autolaunchIndex(of: "final class AcknowledgementsWindowController", in: code)
+                    let read = try autolaunchIndex(of: "guard let url, let data = try? Data(contentsOf: url) else { return nil }", in: code)
+                    #expect(owner < read, "the one read is AcknowledgementsWindowController's")
+                    #expect(autolaunchOccurrences(of: "Data(contentsOf: url)", in: code) == 1)
                 } else {
                     fileReaders += count
                     #expect(count == 0, "\(path) calls a file-reading API")
@@ -590,6 +631,35 @@ struct AppDelegateAutolaunchPinTests {
         #expect(fileReaders == 0)
         #expect(readsInStore == 1, "HostRecordStore reads its own JSON once")
         #expect(readsInLaunchItems == 1, "LaunchItemStore reads its own JSON once")
+        #expect(readsInAcknowledgements == 1, "AcknowledgementsWindowController reads the bundled notices once")
+        // The third reader's admission is for the bundled notices only:
+        // (i) outside its own file the class is named once, in the Hosts window's controller, as a
+        // construction with no argument (so with the default URL);
+        #expect(acknowledgementsNamedIn == ["App/UI/Main/MainWindowController.swift"], "\(acknowledgementsNamedIn)")
+        let hostsWindow = autolaunchCodeOnly(try autolaunchRawSource("App/UI/Main/MainWindowController.swift"))
+        #expect(autolaunchOccurrences(of: "AcknowledgementsWindowController()", in: hostsWindow) == 1, "built with no argument")
+        let acknowledgements = autolaunchCodeOnly(try autolaunchRawSource("App/UI/Acknowledgements/AcknowledgementsWindowController.swift"))
+        // (ii) the text of the reading function's signature and its one call from init, the name
+        // `noticesURL` bound once (the parameter) and used once (that call), and the default URL's
+        // getter frozen as one expression;
+        #expect(autolaunchOccurrences(of: "private static func loadText(from url: URL?) -> String?", in: acknowledgements) == 1)
+        #expect(autolaunchOccurrences(of: "let notices = Self.loadText(from: noticesURL)", in: acknowledgements) == 1)
+        #expect(autolaunchOccurrences(of: "loadText(", in: acknowledgements) == 2, "the definition and the one call")
+        #expect(autolaunchOccurrences(of: "loadText", in: acknowledgements) == 2, "not passed on as a function value")
+        #expect(autolaunchOccurrences(of: "init(noticesURL: URL? = AcknowledgementsWindowController.bundledNoticesURL)", in: acknowledgements) == 1)
+        #expect(autolaunchOccurrences(of: "Bundle.main.url(forResource: resourceName, withExtension: resourceExtension)", in: acknowledgements) == 1)
+        #expect(autolaunchOccurrences(of: "url(forResource", in: acknowledgements) == 1)
+        #expect(autolaunchOccurrences(of: "noticesURL", in: acknowledgements) == 2, "the parameter and the one call: not rebound")
+        #expect(autolaunchOccurrences(
+            of: "static var bundledNoticesURL: URL? { Bundle.main.url(forResource: resourceName, withExtension: resourceExtension) }",
+            in: acknowledgements) == 1, "the default URL's getter is this one expression")
+        // (iii) and the file has none of the other listed reading spellings (an unlisted API is not
+        // counted; see the limits in the doc comment).
+        for needle in ["contentsOfFile:", "contentsAtPath", "contents(atPath", "FileHandle(", "fopen(", "fread(", "read(", "InputStream(",
+                       "FileWrapper(", "NSAttributedString(url", "NSDataAsset(", "mappedIfSafe", "contentsOfURL"] {
+            #expect(autolaunchOccurrences(of: needle, in: acknowledgements) == 0, "AcknowledgementsWindowController: \(needle)")
+        }
+        #expect(autolaunchOccurrences(of: "contentsOf", in: acknowledgements) == 1)
 
         // (b)
         let code = try Self.code()
