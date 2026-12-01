@@ -410,7 +410,8 @@ typedef struct {
 /// does about sound -- the type of `CRSession.audioPlaybackMode`. Playback only: no mode ever
 /// enables the microphone.
 typedef NS_ENUM(NSInteger, CRAudioPlaybackMode) {
-    /// The default, and what every harness under `Tools/` keeps by never setting the property: the
+    /// The default, and what every harness under `Tools/` keeps by default by not setting the
+    /// property (window-smoke sets it only under its explicit lab knob WINDOW_SMOKE_AUDIO): the
     /// connect path writes no audio setting and adds no channel, so the connection is exactly what
     /// it was before this type existed (FreeRDP's defaults: the playback flag off, and the
     /// `rdpsnd sys:fake` entries FreeRDP adds next to rdpdr).
@@ -472,7 +473,8 @@ typedef NS_OPTIONS(NSUInteger, CRAudioPlaybackProbeSetup) {
 /// does with the clipboard -- the type of `CRSession.clipboardMode`. The numbers are MacdowsCore's
 /// `ClipboardMode` raw values.
 typedef NS_ENUM(NSInteger, CRClipboardMode) {
-    /// The default, and what every harness under `Tools/` keeps by never setting the property:
+    /// The default, and what every harness under `Tools/` keeps by default by not setting the
+    /// property (window-smoke sets it only under its explicit lab knob WINDOW_SMOKE_CLIPBOARD):
     /// the connect path writes no clipboard setting and installs no callback, so the connection is
     /// exactly what it was before this type existed (FreeRDP loads cliprdr and nobody answers it).
     CRClipboardModeUnmanaged = 0,
@@ -822,7 +824,8 @@ typedef NS_OPTIONS(NSUInteger, CRClipboardProbeSetup) {
 /// (the App does, from the same preference it reads at every session start).
 ///
 /// `CRAudioPlaybackModeUnmanaged` (0, the default) writes nothing and logs nothing: the harnesses
-/// under `Tools/` never set this property and connect exactly as before. `Off` and `On` first write
+/// under `Tools/` do not set this property by default and connect exactly as before (window-smoke
+/// sets it only under its explicit lab knob WINDOW_SMOKE_AUDIO). `Off` and `On` first write
 /// `AudioCapture` and `RemoteConsoleAudio` FALSE -- the microphone backend is linked into FreeRDP
 /// and the App declares no microphone use -- and a failure to write either refuses the connection,
 /// like the other security settings of the pre-connect step. `Off` then removes every `rdpsnd`
@@ -847,8 +850,9 @@ typedef NS_OPTIONS(NSUInteger, CRClipboardProbeSetup) {
 /// `-restartForReconnectPreparing:`, whose `prepare` block is where a caller writes it again.
 ///
 /// `CRClipboardModeUnmanaged` (0, the default) writes nothing, installs nothing and logs nothing on
-/// the connect path: the harnesses under `Tools/` never set this property and connect exactly as
-/// before. (A clipboard command posted through the senders below on such a connection -- or under
+/// the connect path: the harnesses under `Tools/` do not set this property by default and connect
+/// exactly as before (window-smoke sets it only under its explicit lab knob WINDOW_SMOKE_CLIPBOARD).
+/// (A clipboard command posted through the senders below on such a connection -- or under
 /// `Off` -- is dropped by T_rdp, counted as `CRClipboardCounterCommandDroppedNoChannel` and logged
 /// in a WARN line of numbers; a data request is also counted as
 /// `CRClipboardCounterStallRequestDropped` and logged in a second line, so two lines for a data

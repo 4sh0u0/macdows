@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import MacdowsCore
 import Testing
@@ -958,15 +959,23 @@ struct ClipboardBridgeSourcePinTests {
     }
 
     /// The property, in every spelling: the header declares it, the pre-connect step reads it once,
-    /// nothing else in the bridge names it, and no file under Tools/ sets it -- the harnesses stay
-    /// Unmanaged by never touching it.
+    /// nothing else in the bridge names it, and under Tools/ only the lab-knob file names it (the
+    /// smoke-clip-audio note below) -- the harnesses stay Unmanaged by default.
     ///
     /// RE-WRITTEN by adr/0026 lane L4, which is the App's one writer: in the App's product sources
     /// the property is named exactly twice, both in AppDelegate (the session start and the reconnect
     /// hook), counted in any spelling and case on the closed Swift scan with string contents kept
-    /// (`clipPropertyMentions`, ClipboardAppPinTests), less the type names; Tools/ stays at zero by
-    /// the old case-insensitive rule, which also still keeps the settings probe out of both.
-    @Test("clipboardMode: declared once, read once by the pre-connect step, named twice in the App (AppDelegate) and by no Tools file")
+    /// (`clipPropertyMentions`, ClipboardAppPinTests), less the type names; Tools/ was then held at
+    /// zero by the old case-insensitive rule (now: exactly the lab-knob file, by the same rule), which
+    /// also still keeps the settings probe out of both.
+    ///
+    /// RE-WRITTEN by lane smoke-clip-audio (controller ruling 2026-11-30, option A, under adr/0026's
+    /// reserved "own probe tool" exception): the Tools branch was "no Tools file names the mode"; it is
+    /// now "the set of Tools files naming it, by the same case-insensitive rule, is EXACTLY
+    /// `Tools/window-smoke/LabChannelKnobs.swift`" (that file gone or renamed, or any second file --
+    /// main.swift, an .mm, Tools/rdpsnd-check -- naming it, turns this red). What that one file may do
+    /// with the four session properties is pinned by `theLabKnobFileNamesThePropertiesOnlyInFrozenPlaces` below.
+    @Test("clipboardMode: declared once, read once by the pre-connect step, named twice in the App (AppDelegate) and under Tools/ by the lab-knob file only")
     func theModeIsSetByNoOne() throws {
         let header = try Self.scanned("App/CRBridge/CRSession.h").blanked
         #expect(clipboardModePropertyMentions(in: header) == 1, "the @property and nothing beside it")
@@ -979,12 +988,13 @@ struct ClipboardBridgeSourcePinTests {
         }
         var walked = 0
         var appMentions: [String: Int] = [:]
+        var toolsNaming: [String] = []
         for directory in ["App/Macdows", "App/UI", "App/SessionControl", "App/Security", "App/RemoteWindowRendering", "Tools"] {
             for file in try clipSourceFiles(under: directory) {
                 walked += 1
                 let text = try clipSource(file)
                 if directory == "Tools" {
-                    #expect(text.range(of: "clipboardmode", options: .caseInsensitive) == nil, "\(file) names the clipboard mode")
+                    if text.range(of: "clipboardmode", options: .caseInsensitive) != nil { toolsNaming.append(file) }
                 } else {
                     let scan = clipSwiftScan(text)
                     // A file the scanner refuses is counted on its raw text with nothing subtracted (only more).
@@ -1001,6 +1011,7 @@ struct ClipboardBridgeSourcePinTests {
         }
         #expect(walked > 50, "the walk found the sources (\(walked))")
         #expect(appMentions == ["App/Macdows/AppDelegate.swift": 2], "\(appMentions)")
+        #expect(toolsNaming == [Self.labKnobFile], "Tools files naming the clipboard mode: \(toolsNaming)")
         // The spellings the rule must see, on fixture lines (an ObjC++ harness, the bridge, Swift).
         for line in ["[session setClipboardMode:CRClipboardModeBidirectional];", "session.clipboardMode = CRClipboardModeOff;",
                      "x = [session clipboardMode];", "self->_clipboardMode = 2;", "[s setValue:@2 forKey:@\"clipboardMode\"];",
@@ -1008,5 +1019,126 @@ struct ClipboardBridgeSourcePinTests {
             #expect(clipboardModePropertyMentions(in: line) == 1, "\(line)")
             #expect(line.range(of: "clipboardmode", options: .caseInsensitive) != nil)
         }
+    }
+
+    static let labKnobFile = "Tools/window-smoke/LabChannelKnobs.swift"
+
+    /// Lane smoke-clip-audio: the one Tools file that names the channel modes, on the closed Swift
+    /// scan (comments blanked; ClipboardAppPinTests' `clipSwiftScan`).
+    ///
+    /// RE-WRITTEN by lane smoke-clip-audio fold r1 (gate r1 B-1): the first version counted only the
+    /// write shape `.<property> =`, so an implicit-self write in an extension, an inout `swap`, a tuple
+    /// assignment and an `applyBeforeStart` that ignored the parsed knobs all left an unset run
+    /// writing the session and this pin green. It now counts EVERY occurrence of the four names, in
+    /// any case, strings included, less the type names (`clipPropertyMentions`): each occurrence must
+    /// sit in one of five frozen places (each present exactly once), and outside them there is none.
+    /// `applyBeforeStart`'s body is one of them, so the plan it applies is the parsed knobs'. Bypass
+    /// shapes that spell no property name are refused by name (KVC, selectors, `perform`, key paths,
+    /// `swap`, `inout`/`&`, `withUnsafe`, runtime lookups, `#if`, `if false`, extensions beyond the two
+    /// the file has). Known limit, the old rule's as well: a KVC key or selector assembled from pieces
+    /// in ANOTHER Tools file (gate r1 m-1). The behaviour half is window-smoke's self-test, which
+    /// drives `applyBeforeStart` on a recording double (`labChannelUnsetTouchesNothing`).
+    static let labKnobFrozen: [(String, String)] = [
+        ("the settable protocol",
+            "protocol LabChannelSettable: AnyObject { var clipboardMode: CRClipboardMode { get set } var "
+            + "clipboardByteLimit: UInt { get set } var clipboardEventHandler: ((CRClipboardEvent) -> Void)? { "
+            + "get set } var audioPlaybackMode: CRAudioPlaybackMode { get set } }"),
+        ("apply",
+            "static func apply<S: LabChannelSettable>(_ plan: Plan, to session: S, handler: @escaping "
+            + "(CRClipboardEvent) -> Void) { if let mode = plan.clipboard { session.clipboardMode = mode if let "
+            + "limit = plan.byteLimit { session.clipboardByteLimit = limit } if plan.installsHandler { "
+            + "session.clipboardEventHandler = handler } } if let mode = plan.audio { session.audioPlaybackMode "
+            + "= mode } }"),
+        ("applyBeforeStart",
+            "func applyBeforeStart<S: LabClipboardSessionPort>(to session: S) { self.session = session let "
+            + "handler: (CRClipboardEvent) -> Void = { [weak self] event in let fields = "
+            + "LabClipboardEventFields(kind: event.kind, flags: event.flags, formatId: event.formatId) "
+            + "MainActor.assumeIsolated { self?.handle(fields, event: event) } } "
+            + "LabChannelKnobs.apply(LabChannelKnobs.plan(for: parsed), to: session, handler: handler) }"),
+        ("readoutLines",
+            "func readoutLines(session: (any LabClipboardSessionPort)?) -> [String] { let bridge = "
+            + "LabChannelKnobs.bridgeCounters.map { session?.labCounter($0.counter) ?? 0 } return [ "
+            + "LabChannelKnobs.clipboardReadout(knob: parsed.clipboard, offer: parsed.offer, counts: counts, "
+            + "bridge: bridge), LabChannelKnobs.audioReadout(knob: parsed.audio, sessionValue: "
+            + "session?.audioPlaybackMode), ] }"),
+        ("the recording double",
+            "private final class LabChannelRecordingDouble: LabClipboardSessionPort { enum Call: Equatable { "
+            + "case mode(CRClipboardMode), limit(UInt), handler, audio(CRAudioPlaybackMode) case discard, "
+            + "announce(UInt32), respond(byteCount: Int?) } var calls: [Call] = [] var teardown = false var "
+            + "refuses = false private var audioValue = CRAudioPlaybackMode.unmanaged private var handlerValue: "
+            + "((CRClipboardEvent) -> Void)? var clipboardMode: CRClipboardMode { get { .unmanaged } set { "
+            + "calls.append(.mode(newValue)) } } var clipboardByteLimit: UInt { get { 0 } set { "
+            + "calls.append(.limit(newValue)) } } var clipboardEventHandler: ((CRClipboardEvent) -> Void)? { "
+            + "get { handlerValue } set { calls.append(.handler); handlerValue = newValue } } var "
+            + "audioPlaybackMode: CRAudioPlaybackMode { get { audioValue } set { "
+            + "calls.append(.audio(newValue)); audioValue = newValue } } var labTeardownInitiated: Bool { "
+            + "teardown } func labDiscard(_ event: AnyObject) { calls.append(.discard) } func labAnnounce(_ "
+            + "formatId: UInt32) -> Bool { calls.append(.announce(formatId)); return !refuses } func "
+            + "labRespond(to event: AnyObject, bytes: Data?) -> Bool { calls.append(.respond(byteCount: "
+            + "bytes?.count)); return !refuses } func labCounter(_ counter: CRClipboardCounter) -> UInt64 { "
+            + "UInt64(counter.rawValue) + 100 } }"),
+    ]
+
+    /// Lane smoke-clip-audio fold r2b (controller ruling 2026-11-30): the WHOLE lab-knob file is
+    /// frozen by content -- its byte length and the SHA-256 of all its bytes -- after the
+    /// precedent of AppDelegateAutolaunchPinTests' folded-tail fingerprint. The name-based pins
+    /// below are a blacklist that deliberate rewrites kept getting past (gate r2 N2-N6, gate r2b
+    /// Q1-Q3); this one is closed: any change to the file, in any spelling, turns it red. A lane
+    /// that changes `Tools/window-smoke/LabChannelKnobs.swift` must re-freeze both constants in
+    /// the same commit and say why in this comment. Frozen at fold r2b on main `f748ebe`.
+    static let labKnobFileLength = 29634
+    static let labKnobFileSHA256 = "1d861505afe8b9edcca2044a52a1752f4c4185bcd0359c5429bd9b6329e487d9"
+
+    @Test("lab-knob file: frozen by content (byte length and SHA-256 of the whole file)")
+    func theLabKnobFileIsFrozenByContent() throws {
+        let data = try Data(contentsOf: clipRepoRoot().appendingPathComponent(Self.labKnobFile))
+        #expect(data.count == Self.labKnobFileLength, "LabChannelKnobs.swift changed length: \(data.count)")
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        #expect(digest == Self.labKnobFileSHA256, "LabChannelKnobs.swift changed content: \(digest)")
+    }
+
+    @Test("lab-knob file: every occurrence of the four session property names sits in one of five frozen places; no bypass shape")
+    func theLabKnobFileNamesThePropertiesOnlyInFrozenPlaces() throws {
+        let scan = clipSwiftScan(try clipSource(Self.labKnobFile))
+        #expect(scan.refused.isEmpty, "\(scan.refused)")
+        let code = scan.blanked
+        var rest = code
+        for (name, snippet) in Self.labKnobFrozen {
+            #expect(clipCount(snippet, in: code) == 1, "\(name): changed shape, gone or repeated")
+            rest = rest.replacingOccurrences(of: snippet, with: " ")
+        }
+        let restScan = ClipSwiftScan(blanked: rest, literal: rest, refused: [])
+        // (name, type name sharing its letters, occurrences in the frozen places)
+        let properties: [(String, String?, Int)] = [
+            ("clipboardMode", "ClipboardMode", 3), ("clipboardByteLimit", nil, 3),
+            ("clipboardEventHandler", nil, 3), ("audioPlaybackMode", "AudioPlaybackMode", 4),
+        ]
+        for (property, typeName, frozenCount) in properties {
+            #expect(clipPropertyMentions(property, typeName: typeName, in: scan) == frozenCount,
+                    "\(property): every occurrence in the file, strings included")
+            #expect(clipPropertyMentions(property, typeName: typeName, in: restScan) == 0,
+                    "\(property): an occurrence outside the frozen places")
+        }
+        let lowered = scan.literal.lowercased()
+        for needle in ["setvalue", "forkey", "value(for", "perform", "selector", "setclipboard", "setaudioplayback",
+                       "keypath", "\\.", "swap(", "inout", "withunsafe", "unsafebitcast", "objc_", "getinstancemethod",
+                       "getimplementation", "nsclassfromstring", "dlsym", "#if", "if false", "if !true",
+                       "extension labchannelsettable", "extension labclipboardsessionport",
+                       // fold r2 (gate r2 B1/I1): runtime ivar and pointer writes, observers, and
+                       // code that senses the test environment.
+                       "class_", "object_", "ivar", "method_", "storebytes", "toopaque", "passunretained",
+                       "didset", "willset", "processinfo", "getenv", "environment",
+                       // fold r2b (gate r2b B1/I1): aliases and raw-pointer writes.
+                       "typealias", "unsafe", "bitpattern", "objectidentifier", "pointee"] {
+            #expect(!lowered.contains(needle), "the lab-knob file uses \(needle)")
+        }
+        let inoutArgument = try NSRegularExpression(pattern: "(?<!&)&(?=[A-Za-z_$(\\[])")
+        #expect(inoutArgument.numberOfMatches(in: code, range: NSRange(code.startIndex..., in: code)) == 0, "an inout argument")
+        #expect(clipCount("extension ", in: code) == 2 && clipCount("extension CRSession: LabClipboardSessionPort {", in: code) == 1
+                && clipCount("extension LabChannelKnobs {", in: code) == 1, "the file's two extensions and no other")
+        #expect(clipCount("import ", in: code) == 2 && clipCount("import Foundation", in: code) == 1
+                && clipCount("import MacdowsCore", in: code) == 1, "the file imports Foundation and MacdowsCore only")
+        #expect(clipCount("func apply", in: code) == 2 && clipCount("apply(", in: code) == 1
+                && clipCount("plan(for:", in: code) == 1, "one apply, called once, from applyBeforeStart, on plan(for: parsed)")
     }
 }

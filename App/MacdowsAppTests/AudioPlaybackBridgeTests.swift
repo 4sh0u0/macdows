@@ -533,9 +533,18 @@ struct AudioPlaybackBridgePinTests {
 
     /// Gate r1 I-1: `Tools/` must not name the mode in ANY spelling or case (the ObjC++ harnesses
     /// would set it by message send), and the walk skips SwiftPM's `.build/` as well as `build/`.
-    @Test("the App never calls the two test probes, and no harness under Tools/ names the mode in any spelling")
+    ///
+    /// RE-WRITTEN by lane smoke-clip-audio (controller ruling 2026-11-30, option A, under adr/0026's
+    /// reserved "own probe tool" exception): window-smoke gets explicit lab knobs whose default leaves
+    /// the session Unmanaged. The Tools branch was "no file names the mode"; it is now "the set of
+    /// Tools files naming the mode, by the same case-insensitive rule, is EXACTLY
+    /// `Tools/window-smoke/LabChannelKnobs.swift`" -- that file deleted, renamed, or a second file
+    /// (main.swift, any .mm, Tools/rdpsnd-check/...) naming it each turn this red. What that file may
+    /// do with the property is pinned in ClipboardBridgeTests (`theLabKnobFileNamesThePropertiesOnlyInFrozenPlaces`).
+    @Test("the App never calls the two test probes, and under Tools/ only the lab-knob file names the mode")
     func probesAndHarnesses() throws {
         var productFiles = 0
+        var toolsNaming: [String] = []
         for directory in ["App/Macdows", "App/UI", "App/SessionControl", "App/Security", "App/RemoteWindowRendering", "Tools"] {
             for file in try audioPlaybackSourceFiles(under: directory) {
                 productFiles += 1
@@ -543,11 +552,12 @@ struct AudioPlaybackBridgePinTests {
                 for needle in ["audioPlaybackSettingsProbe", "rdpsndPlaybackBackendIsLinked", "CRAudioPlaybackProbeSetup"] {
                     #expect(!text.contains(needle), "\(file) names \(needle)")
                 }
-                if directory == "Tools" {
-                    #expect(!audioPlaybackModeIsNamed(in: text), "\(file): a harness names the audio mode")
+                if directory == "Tools", audioPlaybackModeIsNamed(in: text) {
+                    toolsNaming.append(file)
                 }
             }
         }
+        #expect(toolsNaming == ["Tools/window-smoke/LabChannelKnobs.swift"], "Tools files naming the audio mode: \(toolsNaming)")
         #expect(productFiles > 50, "the walk found the sources")
         let tools = try audioPlaybackSourceFiles(under: "Tools")
         #expect(tools.filter { $0.hasSuffix(".mm") }.count >= 2, "the ObjC++ harnesses are walked: \(tools.filter { $0.hasSuffix(".mm") })")

@@ -46,7 +46,7 @@
 #      branch is not taken; the osascript shim records into a run-long trace that is never reset,
 #      and the "never reached" assertion at the end covers the whole run.
 #
-# Sixteen mutation proofs (M1 gate bypassed, M2 key whitelist bypassed, M3 overlap guard removed,
+# Nineteen mutation proofs (M1 gate bypassed, M2 key whitelist bypassed, M3 overlap guard removed,
 # M4 the window closed before the DONE line is written, M5 the overlap guard reading the process
 # table instead of the capture's own pid line, M6 the manifest reading the template's batch instead
 # of the run's, M7 the missing-artefact count removed, M8 the batch override appended without a
@@ -57,7 +57,9 @@
 # managed-variable list so an inherited knob reaches the child, M13 the WORK_AREA=0 mapping line
 # deleted, M14 the WORK_AREA shape check disabled, M15 the job-key clearing moved back after the
 # subshell that sources the job, so an exported key reaches it, M16 the child-environment unset
-# loop for the 16 job keys deleted) copy the script under test with one guard
+# loop for the 16 job keys deleted, M17 WLOG_FILTER dropped from the managed-variable list, M18 the
+# CLIPBOARD shape check disabled, M19 the CLIP_OFFER=1-needs-CLIPBOARD=on check disabled) copy the
+# script under test with one guard
 # removed and require the case that claims to pin it to FAIL against the mutant. A pin that would
 # also pass against the broken code pins nothing.
 #
@@ -157,7 +159,7 @@ cat > "$SBROOT/Scripts/run-window-smoke.command" <<'STUB_LAUNCHER' || exit 1
 set -u
 {
 	printf 'smoke-child-run\n'
-	for key in $(env | sed -n 's/^\(WINDOW_SMOKE_[A-Za-z0-9_]*\)=.*/\1/p' | sort); do
+	for key in $(env | sed -nE 's/^(WINDOW_SMOKE_[A-Za-z0-9_]*|WLOG_FILTER)=.*/\1/p' | sort); do
 		eval "printf 'smoke-child-env %s=%s\n' \"\$key\" \"\${$key}\""
 	done
 	# Names only, never values: what this line answers is "which variables did the wrapper let
@@ -3237,9 +3239,192 @@ else
 	fail "$CASE: could not build the mutant (the unset loop moved?)"
 fi
 
+# ------------------------------------------------------------------------------------------
+# Lane smoke-clip-audio: CLIPBOARD, AUDIO, CLIP_OFFER and CHANNEL_DEBUG
+# ------------------------------------------------------------------------------------------
+
+# 47a. CLIPBOARD and AUDIO are empty (the knob unset), off or on, and nothing else. An empty value is
+#      the default and must run; every other spelling is refused with a line naming the key. (M18 pins
+#      the CLIPBOARD shape check.)
+begin '47a CLIPBOARD and AUDIO are empty, off or on'
+bad="$(reject_values CLIPBOARD 'ON' 'yes' '1' 'both' ' on')$(reject_values AUDIO 'ON' 'yes' '1' 'Off')"
+for key in CLIPBOARD AUDIO; do
+	reset_run
+	job_base
+	job_override "$key=yes"
+	run_smoke "$SBLAB/smoke-job.command" ""
+	grep -qF "$key must be empty" "$SMOKELOG" || bad="$bad [$key=yes -> the refusal does not name $key]"
+	for accepted in '' off on; do
+		reset_run
+		job_base
+		job_override "$key=$accepted"
+		run_smoke "$SBLAB/smoke-job.command" ""
+		if [ "$(last_line)" != 'DONE exit=0' ]; then bad="$bad [$key=$accepted -> $(last_line)]"; fi
+	done
+done
+if [ -z "$bad" ]; then
+	pass "$CASE: empty, off and on are accepted for both keys; ON, yes, 1 and other spellings are refused with a line naming the key"
+else
+	fail "$CASE: wrong verdicts:$bad"
+fi
+
+# 47b. CLIP_OFFER is 0 or 1, and 1 only together with CLIPBOARD=on. (M19 pins the combination.)
+begin '47b CLIP_OFFER is 0 or 1, and 1 needs CLIPBOARD=on'
+bad="$(reject_values CLIP_OFFER '2' 'yes' '01')"
+for clip in '' off; do
+	reset_run
+	job_base
+	job_override "CLIPBOARD=$clip" 'CLIP_OFFER=1'
+	run_smoke "$SBLAB/smoke-job.command" ""
+	[ "$(last_line)" = 'DONE exit=65' ] && [ "$(child_calls)" = '0' ] || bad="$bad [CLIPBOARD=$clip CLIP_OFFER=1 -> $(last_line)]"
+	grep -qF 'CLIP_OFFER=1 needs CLIPBOARD=on' "$SMOKELOG" || bad="$bad [CLIPBOARD=$clip -> the refusal does not say why]"
+done
+reset_run
+job_base
+job_override 'CLIPBOARD=on' 'CLIP_OFFER=1'
+run_smoke "$SBLAB/smoke-job.command" ""
+[ "$(last_line)" = 'DONE exit=0' ] || bad="$bad [on+1 -> $(last_line)]"
+if [ -z "$bad" ]; then
+	pass "$CASE: 2, yes and 01 are refused; CLIP_OFFER=1 is refused without CLIPBOARD=on and accepted with it"
+else
+	fail "$CASE: wrong verdicts:$bad"
+fi
+
+# 47c. CHANNEL_DEBUG is a CLOSED set: a raw WLOG filter string is refused, not passed through.
+begin '47c CHANNEL_DEBUG is none, cliprdr, rdpsnd or both'
+bad="$(reject_values CHANNEL_DEBUG 'com.freerdp.channels.cliprdr.client:DEBUG' 'all' 'DEBUG' 'Both' '*:DEBUG')"
+for accepted in none cliprdr rdpsnd both; do
+	reset_run
+	job_base
+	job_override "CHANNEL_DEBUG=$accepted"
+	run_smoke "$SBLAB/smoke-job.command" ""
+	if [ "$(last_line)" != 'DONE exit=0' ]; then bad="$bad [$accepted -> $(last_line)]"; fi
+done
+if [ -z "$bad" ]; then
+	pass "$CASE: the four names are accepted; a raw filter, a wildcard and other spellings are refused"
+else
+	fail "$CASE: wrong verdicts:$bad"
+fi
+
+# 47d. The mapping to the child: values pass through, the filter strings are the fixed two tags, and
+#      every default (key absent, empty, 0, none) leaves the variable ABSENT from the child.
+begin '47d the four keys map to the child, and their defaults leave it untouched'
+reasons=''
+reset_run
+job_base
+job_override 'CLIPBOARD=on' 'AUDIO=off' 'CLIP_OFFER=1' 'CHANNEL_DEBUG=both'
+run_smoke "$SBLAB/smoke-job.command" ""
+for expected in 'WINDOW_SMOKE_CLIPBOARD=on' 'WINDOW_SMOKE_AUDIO=off' 'WINDOW_SMOKE_CLIP_OFFER=1' \
+	'WLOG_FILTER=com.freerdp.channels.cliprdr.client:DEBUG,com.freerdp.channels.rdpsnd.client:DEBUG'; do
+	[ "$(child_env "$expected")" = '1' ] || reasons="$reasons missing[$expected];"
+done
+grep -qF 'clipboard=on audio=off clip_offer=1 channel_debug=both' "$SMOKELOG" || reasons="$reasons run-line;"
+for arm in 'cliprdr WLOG_FILTER=com.freerdp.channels.cliprdr.client:DEBUG' 'rdpsnd WLOG_FILTER=com.freerdp.channels.rdpsnd.client:DEBUG'; do
+	reset_run
+	job_base
+	job_override "CHANNEL_DEBUG=${arm%% *}"
+	run_smoke "$SBLAB/smoke-job.command" ""
+	[ "$(child_env "${arm#* }")" = '1' ] || reasons="$reasons ${arm%% *}-not-mapped;"
+done
+reset_run
+job_base
+run_smoke "$SBLAB/smoke-job.command" ""
+for absent in WINDOW_SMOKE_CLIPBOARD WINDOW_SMOKE_AUDIO WINDOW_SMOKE_CLIP_OFFER WLOG_FILTER; do
+	if child_has_var "$absent"; then reasons="$reasons absent-key-$absent-reached-the-child;"; fi
+done
+grep -qF 'clipboard=unset audio=unset clip_offer=0 channel_debug=none' "$SMOKELOG" || reasons="$reasons default-run-line;"
+reset_run
+job_base
+job_override 'CLIPBOARD=' 'AUDIO=' 'CLIP_OFFER=0' 'CHANNEL_DEBUG=none'
+run_smoke "$SBLAB/smoke-job.command" ""
+for absent in WINDOW_SMOKE_CLIPBOARD WINDOW_SMOKE_AUDIO WINDOW_SMOKE_CLIP_OFFER WLOG_FILTER; do
+	if child_has_var "$absent"; then reasons="$reasons explicit-default-$absent-reached-the-child;"; fi
+done
+if [ -z "$reasons" ]; then
+	pass "$CASE: on/off/1/both reach the child as written (the filter as the fixed two-tag string); absent keys and explicit defaults leave all four variables out of the child"
+else
+	fail "$CASE:$reasons"
+	note "trace: $(tr '\n' ';' < "$LABTEST_TRACE")"
+fi
+
+# 47e. Inherited values: a WINDOW_SMOKE_CLIPBOARD, WINDOW_SMOKE_AUDIO or WLOG_FILTER exported in the
+#      launching shell is stripped (managed variables), and an exported CLIPBOARD job key does not arm
+#      a job that never writes it. (M17 pins WLOG_FILTER's place in SMOKE_MANAGED_VARS.)
+begin '47e inherited knobs and filters do not reach the child'
+reasons=''
+for arm in 'WINDOW_SMOKE_CLIPBOARD=on WINDOW_SMOKE_CLIPBOARD' 'WINDOW_SMOKE_AUDIO=on WINDOW_SMOKE_AUDIO' \
+	'WINDOW_SMOKE_CLIP_OFFER=1 WINDOW_SMOKE_CLIP_OFFER' 'WLOG_FILTER=*:DEBUG WLOG_FILTER' \
+	'CLIPBOARD=on WINDOW_SMOKE_CLIPBOARD' 'CHANNEL_DEBUG=both WLOG_FILTER'; do
+	reset_run
+	job_base
+	run_smoke_inheriting "$SBLAB/smoke-job.command" "${arm%% *}"
+	if child_has_var "${arm#* }"; then reasons="$reasons ${arm%% *}-reached-the-child;"; fi
+	[ "$(child_calls)" = '1' ] || reasons="$reasons ${arm%% *}-launcher-calls=$(child_calls);"
+done
+if [ -z "$reasons" ]; then
+	pass "$CASE: none of the three knobs, an inherited WLOG_FILTER, or an exported CLIPBOARD / CHANNEL_DEBUG job key reaches the child of a job that does not ask for it"
+else
+	fail "$CASE:$reasons"
+fi
+
+# M17. WLOG_FILTER dropped from SMOKE_MANAGED_VARS: an inherited filter then reaches the child.
+begin 'M17 wlog-filter-unmanaged mutant'
+MUTANT_WLOG="$SBLAB/labtest-mutant-wlog.command"
+if sed "/^SMOKE_MANAGED_VARS=/s/ WLOG_FILTER / /" "$SBLAB/smoke-job.command" > "$MUTANT_WLOG" \
+	&& ! cmp -s "$MUTANT_WLOG" "$SBLAB/smoke-job.command" && bash -n "$MUTANT_WLOG"; then
+	reset_run
+	job_base
+	run_smoke_inheriting "$MUTANT_WLOG" 'WLOG_FILTER=*:DEBUG'
+	if child_has_var WLOG_FILTER; then
+		pass "$CASE: detected -- an inherited WLOG_FILTER reaches the child (case 47e pins the managed entry)"
+	else
+		fail "$CASE: NOT detected -- case 47e would pass against a wrapper that does not manage WLOG_FILTER"
+	fi
+else
+	fail "$CASE: could not build the mutant (SMOKE_MANAGED_VARS moved?)"
+fi
+
+# M18. The CLIPBOARD shape check disabled: CLIPBOARD=yes then runs.
+begin 'M18 clipboard shape-check mutant'
+MUTANT_CLIPSHAPE="$SBLAB/labtest-mutant-clipshape.command"
+if mutate_line "$SBLAB/smoke-job.command" \
+	"        elif ! printf '%s\\n' \"\$CLIPBOARD\" | grep -qE '^(off|on)?\$'; then" '        elif false; then' > "$MUTANT_CLIPSHAPE" \
+	&& ! cmp -s "$MUTANT_CLIPSHAPE" "$SBLAB/smoke-job.command" && bash -n "$MUTANT_CLIPSHAPE"; then
+	reset_run
+	job_base
+	job_override 'CLIPBOARD=yes'
+	run_smoke "$MUTANT_CLIPSHAPE" ""
+	if [ "$(last_line)" = 'DONE exit=0' ]; then
+		pass "$CASE: detected -- CLIPBOARD=yes runs instead of being refused (case 47a pins the shape check)"
+	else
+		fail "$CASE: NOT detected -- last line [$(last_line)]"
+	fi
+else
+	fail "$CASE: could not build the mutant (the CLIPBOARD shape check moved?)"
+fi
+
+# M19. The CLIP_OFFER combination check disabled: CLIP_OFFER=1 without CLIPBOARD=on then runs.
+begin 'M19 clip-offer combination mutant'
+MUTANT_OFFER="$SBLAB/labtest-mutant-offer.command"
+if mutate_line "$SBLAB/smoke-job.command" \
+	"        elif [ \"\$CLIP_OFFER\" = '1' ] && [ \"\$CLIPBOARD\" != 'on' ]; then" '        elif false; then' > "$MUTANT_OFFER" \
+	&& ! cmp -s "$MUTANT_OFFER" "$SBLAB/smoke-job.command" && bash -n "$MUTANT_OFFER"; then
+	reset_run
+	job_base
+	job_override 'CLIP_OFFER=1'
+	run_smoke "$MUTANT_OFFER" ""
+	if [ "$(last_line)" = 'DONE exit=0' ]; then
+		pass "$CASE: detected -- CLIP_OFFER=1 without CLIPBOARD=on runs (case 47b pins the combination)"
+	else
+		fail "$CASE: NOT detected -- last line [$(last_line)]"
+	fi
+else
+	fail "$CASE: could not build the mutant (the CLIP_OFFER combination check moved?)"
+fi
+
 # Every case must have reported: a case that neither passed nor failed would otherwise vanish from
 # the tally with exit 0. Placed after the LAST case on purpose.
-EXPECTED_CASES=95
+EXPECTED_CASES=103
 if [ $((PASSES + FAILURES)) -ne "$EXPECTED_CASES" ]; then
 	fail "case tally: $((PASSES + FAILURES)) cases reported, expected $EXPECTED_CASES -- a case produced no verdict"
 fi

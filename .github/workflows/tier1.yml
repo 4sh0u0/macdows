@@ -458,6 +458,7 @@ jobs:
           pwsh -NoProfile -File Scripts/lab/share/window-loop.Tests.ps1
           pwsh -NoProfile -File Scripts/lab/share/window-loop-start.Tests.ps1
           pwsh -NoProfile -File Scripts/lab/share/window-loop-collect.Tests.ps1
+          pwsh -NoProfile -File Scripts/lab/share/clip-audio-lab.Tests.ps1
 
       - name: Patch queue validation
         # One implementation for the build script and CI: rule 1 (upstream record or the
