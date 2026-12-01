@@ -89,8 +89,9 @@ import Testing
 //    an overlay's effect only in a project generated with the overlay.
 //  - The way XcodeGen matches configuration names was measured on the XcodeGen installed here;
 //    another version could differ, and P7 is what would show it.
-//  - CI builds Debug only; the Release id is read here from the generated project, not from a
-//    Release build product.
+//  - These pins read the Release id from the generated project, not from a build product. Tier 2
+//    also builds the Release configuration, and a later step there compares the built product's
+//    bundle id, version and build number with App/project.yml (.github/workflows/tier2.yml).
 
 // MARK: - Helpers
 
