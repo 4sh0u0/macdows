@@ -11,7 +11,8 @@
     window-loop-start.ps1 runs inside one relay connection: it copies the loop and the probe
     onto the host, launches the loop detached and writes a done marker back over the redirected
     drive before that drive goes away. None of that can be exercised here and none of it is; the
-    suite dot-sources the script with -NoRun and drives the two pure helpers.
+    suite dot-sources the script with -NoRun and drives the pure helpers and the one file reader
+    (Read-LoopOutLines), which touches only a temp file the suite creates.
 
     What IS pinned is the pair of things that cannot be re-tried on the host. First the argument
     list: Start-Process joins -ArgumentList into ONE command line with single spaces, so a path
@@ -45,6 +46,7 @@ $script:SubjectPath = Join-Path $PSScriptRoot 'window-loop-start.ps1'
 $script:TestTotal = 0
 $script:TestFailed = 0
 $script:TestFailures = New-Object System.Collections.ArrayList
+$script:TestSkipped = 0
 
 function Test-Case {
     param([string] $Name, [scriptblock] $Body)
@@ -58,6 +60,19 @@ function Test-Case {
         Write-Host "  FAIL $Name"
         Write-Host "       $($_.Exception.Message)"
     }
+}
+
+function Test-Skip {
+    # A skipped case is counted and printed on its own line; it is never added to the pass count.
+    param([string] $Name, [string] $Reason)
+    $script:TestSkipped++
+    Write-Host "  SKIP $Name"
+    Write-Host "       $Reason"
+}
+
+function Test-OnWindows {
+    # Not $IsWindows: Windows PowerShell 5.1 has no such variable and StrictMode would throw.
+    return ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT)
 }
 
 function Assert-True {
@@ -292,6 +307,152 @@ Test-Case 'staged= is the count that was verified, so a half-copied pair is visi
 }
 
 # -------------------------------------------------------------------------------------------
+# Read-LoopOutLines
+# -------------------------------------------------------------------------------------------
+
+New-Section 'Read-LoopOutLines'
+
+$script:LoopHeadFixture = '[loop-head] utc=2026-09-18T09:00:00.0000000Z ps=5.1.26200.1 pid=4242 session=3 interval-ms=250 max-seconds=420 deadline-utc=2026-09-18T09:07:00.0000000Z awareness=2 set-via=v2'
+
+function New-TempSamplesPath {
+    return (Join-Path ([IO.Path]::GetTempPath()) ('window-loop-start-test-' + [Guid]::NewGuid().ToString('N') + '.txt'))
+}
+
+function Open-SamplerStyleWriter {
+    # The sampler's own way of opening its file: window-loop.ps1 builds a StreamWriter with
+    # append=false and UTF-8 without a BOM, and sets AutoFlush.
+    param([string] $Path)
+    $w = New-Object System.IO.StreamWriter($Path, $false, (New-Object System.Text.UTF8Encoding($false)))
+    $w.AutoFlush = $true
+    return $w
+}
+
+Test-Case 'a file the sampler still has open, first line on disk: the first line is read and counts as a head' {
+    $p = New-TempSamplesPath
+    $w = $null
+    try {
+        $w = Open-SamplerStyleWriter -Path $p
+        $w.WriteLine($script:LoopHeadFixture)
+        $lines = @(Read-LoopOutLines -Path $p)
+        Assert-Equal 1 $lines.Count 'one complete line'
+        Assert-Equal $script:LoopHeadFixture $lines[0]
+        Assert-True (Test-LoopHeadPresent -Lines $lines) 'the head is recognised while the writer is still open'
+        $w.WriteLine('[loop-tick] later')
+        Assert-Equal 2 @(Read-LoopOutLines -Path $p).Count 'a second read sees the line written after the first'
+    } finally {
+        if ($null -ne $w) { $w.Dispose() }
+        Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $p
+    }
+}
+
+Test-Case 'a missing file, an empty file and a file with half a line are not a head, and none of them throws' {
+    $missing = New-TempSamplesPath
+    Assert-Equal 0 @(Read-LoopOutLines -Path $missing).Count 'a missing file gives no lines'
+    Assert-True ($null -eq (Read-LoopOutLines -Path $missing)) 'and nothing at all is emitted'
+    Assert-True (-not (Test-LoopHeadPresent -Lines (Read-LoopOutLines -Path $missing)))
+
+    $p = New-TempSamplesPath
+    try {
+        [IO.File]::WriteAllText($p, '')
+        $empty = @(Read-LoopOutLines -Path $p)
+        Assert-Equal 0 $empty.Count 'an empty file has no lines'
+        Assert-True (-not (Test-LoopHeadPresent -Lines (Read-LoopOutLines -Path $p)))
+
+        # Half a line, two ways. A prefix of the marker is not the marker.
+        [IO.File]::WriteAllText($p, '[loop-he')
+        Assert-Equal 0 @(Read-LoopOutLines -Path $p).Count 'an unterminated fragment is not returned'
+        Assert-True (-not (Test-LoopHeadPresent -Lines (Read-LoopOutLines -Path $p)))
+        # The whole marker prefix with no line feed yet: the sampler may still be mid-write, so it
+        # is not judged. This is stricter than File.ReadAllLines, which would return it.
+        [IO.File]::WriteAllText($p, $script:LoopHeadFixture)
+        Assert-Equal 0 @(Read-LoopOutLines -Path $p).Count 'an unterminated head is not returned either'
+        Assert-True (-not (Test-LoopHeadPresent -Lines (Read-LoopOutLines -Path $p)))
+        # Once the line feed lands the same text is a head.
+        [IO.File]::WriteAllText($p, $script:LoopHeadFixture + "`n")
+        Assert-True (Test-LoopHeadPresent -Lines (Read-LoopOutLines -Path $p)) 'terminated with LF'
+        [IO.File]::WriteAllText($p, $script:LoopHeadFixture + "`r`n")
+        $crlf = @(Read-LoopOutLines -Path $p)
+        Assert-Equal $script:LoopHeadFixture $crlf[0] 'CRLF is stripped as well'
+        Assert-True (Test-LoopHeadPresent -Lines $crlf) 'terminated with CRLF'
+        # A complete first line that is not a head, followed by a fragment that looks like one.
+        [IO.File]::WriteAllText($p, "RESULT: FAILED x`n" + $script:LoopHeadFixture)
+        Assert-True (-not (Test-LoopHeadPresent -Lines (Read-LoopOutLines -Path $p))) 'the fragment is not borrowed'
+    } finally {
+        Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $p
+    }
+}
+
+Test-Case 'several complete lines come back one by one, with no carriage return left on any of them, whether the file uses CRLF or LF' {
+    $p = New-TempSamplesPath
+    try {
+        foreach ($eol in @("`r`n", "`n")) {
+            $label = if ($eol -eq "`n") { 'LF' } else { 'CRLF' }
+            [IO.File]::WriteAllText($p, $script:LoopHeadFixture + $eol + '[loop-tick] one' + $eol + '[loop-tick] two' + $eol)
+            $got = @(Read-LoopOutLines -Path $p)
+            Assert-Equal 3 $got.Count "$label : three lines"
+            Assert-Equal $script:LoopHeadFixture $got[0] "$label : the first line has no trailing CR"
+            Assert-Equal '[loop-tick] one' $got[1] "$label : the second line has no trailing CR"
+            Assert-Equal '[loop-tick] two' $got[2] "$label : the third line has no trailing CR"
+            # The last terminated line is kept and the unterminated fragment after it is not.
+            [IO.File]::WriteAllText($p, $script:LoopHeadFixture + $eol + '[loop-tick] one' + $eol + '[loop-ti')
+            $got = @(Read-LoopOutLines -Path $p)
+            Assert-Equal 2 $got.Count "$label : the fragment after the last terminator is dropped"
+            Assert-Equal '[loop-tick] one' $got[1] "$label : and the line before it is whole"
+        }
+    } finally {
+        Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $p
+    }
+}
+
+Test-Case 'the reader lets go of the file at once: it can be opened with no sharing right after a read' {
+    $p = New-TempSamplesPath
+    try {
+        [IO.File]::WriteAllText($p, $script:LoopHeadFixture + "`n")
+        [void](Read-LoopOutLines -Path $p)
+        # Open for write with no sharing at all: fails if the reader still holds a handle.
+        $fs = New-Object System.IO.FileStream($p, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+        $fs.Dispose()
+    } finally {
+        Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $p
+    }
+}
+
+$script:ReadOutCaseName = 'Windows only: the old read (File.ReadAllLines) is refused while the sampler has the file open, the new one is not'
+if (Test-OnWindows) {
+    Test-Case $script:ReadOutCaseName {
+        $p = New-TempSamplesPath
+        $w = $null
+        try {
+            $w = Open-SamplerStyleWriter -Path $p
+            $w.WriteLine($script:LoopHeadFixture)
+            $threw = $false
+            try { [void][IO.File]::ReadAllLines($p) } catch [System.IO.IOException] { $threw = $true }
+            Assert-True $threw 'File.ReadAllLines opens with FileShare.Read, which a writer holding write access refuses'
+            Assert-True (Test-LoopHeadPresent -Lines (Read-LoopOutLines -Path $p)) 'Read-LoopOutLines reads the same file'
+        } finally {
+            if ($null -ne $w) { $w.Dispose() }
+            Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $p
+        }
+    }
+} else {
+    Test-Skip $script:ReadOutCaseName ('platform is ' + [Environment]::OSVersion.Platform + ', not Win32NT: the sharing refusal this case asserts is a Windows rule, so the case has nothing to assert here')
+    # What does run here: the new read against an open writer (the first case above) and the old
+    # read, only to record what this platform does with it. Nothing is asserted on the old read.
+    $p = New-TempSamplesPath
+    $w = $null
+    try {
+        $w = Open-SamplerStyleWriter -Path $p
+        $w.WriteLine($script:LoopHeadFixture)
+        $oldRead = 'read ok'
+        try { [void][IO.File]::ReadAllLines($p) } catch { $oldRead = 'threw ' + $_.Exception.GetType().Name }
+        Write-Host ("       info: File.ReadAllLines against the open writer on this platform: " + $oldRead)
+    } finally {
+        if ($null -ne $w) { $w.Dispose() }
+        Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $p
+    }
+}
+
+# -------------------------------------------------------------------------------------------
 # Source pins -- properties the offline path cannot observe by running the script
 # -------------------------------------------------------------------------------------------
 
@@ -393,6 +554,59 @@ Test-Case 'no local shares a name with a probe parameter -- dot-sourcing the pro
     }
 }
 
+Test-Case 'the samples file is read only through Read-LoopOutLines, and that function opens it read-only and shareable' {
+    # This pin holds the literal shape of the code. An equivalent rewrite (a renamed variable,
+    # .Close() for .Dispose(), a split line) also turns it red: change the pin together with the code.
+    # The call shapes, not the names. Comments are stripped first, so this reads code only.
+    foreach ($forbidden in @('ReadAllLines', 'ReadAllText', 'ReadAllBytes', 'ReadLines', 'Get-Content', 'OpenText', 'OpenRead', 'File\]::Open\b')) {
+        Assert-Equal 0 ([regex]::Matches($script:SubjectCode, $forbidden)).Count "no [$forbidden] anywhere in the code"
+    }
+    # Closed set: every use of $loopOutPath in the run function is one of the listed shapes.
+    $from = $script:SubjectCode.IndexOf('function Invoke-WindowLoopStart')
+    $to = $script:SubjectCode.LastIndexOf('if (-not $NoRun) {')
+    Assert-True ($from -gt 0 -and $to -gt $from) 'the run function is delimited'
+    $run = $script:SubjectCode.Substring($from, $to - $from)
+    $allowed = @(
+        '(?m)^\s*\$loopOutPath = Join-Path \$dir \$script:LoopOutName\s*$',
+        '(?m)^\s*Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath \$loopOutPath\s*$',
+        '-OutPath \$loopOutPath',
+        '\[IO\.File\]::Exists\(\$loopOutPath\)',
+        '(?m)^\s*\$started = Read-LoopOutLines -Path \$loopOutPath\s*$'
+    )
+    $rest = $run
+    foreach ($shape in $allowed) {
+        Assert-Equal 1 ([regex]::Matches($rest, $shape)).Count "exactly one use of shape [$shape]"
+        $rest = [regex]::Replace($rest, $shape, '')
+    }
+    Assert-Equal 0 ([regex]::Matches($rest, '\$loopOutPath')).Count 'no other use of the samples path in the run function'
+    Assert-Equal 1 ([regex]::Matches($script:SubjectCode, 'Read-LoopOutLines -Path')).Count 'and it is called exactly once'
+    # The function itself: read access, admit readers and writers, no other open mode.
+    $fn = [regex]::Match($script:SubjectCode, '(?s)function Read-LoopOutLines \{.*?\r?\n\}\r?\n')
+    Assert-True $fn.Success 'the function is found'
+    Assert-Equal 1 ([regex]::Matches($fn.Value, 'New-Object System\.IO\.FileStream\(\$Path, \[IO\.FileMode\]::Open, \[IO\.FileAccess\]::Read, \[IO\.FileShare\]::ReadWrite\)')).Count `
+        'one FileStream, Open + Read + ReadWrite'
+    Assert-Equal 1 ([regex]::Matches($fn.Value, 'FileShare')).Count 'and no other share mode'
+    Assert-Equal 2 ([regex]::Matches($fn.Value, '\.Dispose\(\)')).Count 'the reader and, when it was never built, the stream are released in a finally'
+    # The path is used once in the function, by that FileStream. A StreamReader handed the path
+    # (or any other open of it) would take a second handle with FileShare.Read, which a writer
+    # that holds write access refuses; the reader must wrap the stream built above instead.
+    $restFn = [regex]::Replace($fn.Value, 'param\(\[string\] \$Path\)', '')
+    $restFn = [regex]::Replace($restFn, 'New-Object System\.IO\.FileStream\(\$Path, \[IO\.FileMode\]::Open, \[IO\.FileAccess\]::Read, \[IO\.FileShare\]::ReadWrite\)', '')
+    Assert-Equal 0 ([regex]::Matches($restFn, '\$Path')).Count 'no other use of the path parameter in the function'
+    Assert-Equal 0 ([regex]::Matches($fn.Value, 'PSBoundParameters|\$args\b|\$MyInvocation')).Count 'and no other way to reach the argument'
+    Assert-Equal 1 ([regex]::Matches($fn.Value, '(?m)^\s*\$stream = New-Object System\.IO\.FileStream\(')).Count 'the one FileStream is bound to $stream'
+    Assert-Equal 1 ([regex]::Matches($fn.Value, 'FileStream')).Count 'and FileStream is named once'
+    Assert-Equal 1 ([regex]::Matches($fn.Value, 'StreamReader')).Count 'one StreamReader'
+    Assert-Equal 1 ([regex]::Matches($fn.Value, 'New-Object System\.IO\.StreamReader\(\$stream,')).Count 'and it wraps that stream'
+    Assert-Equal 0 ([regex]::Matches($fn.Value, '\[(System\.)?IO\.File\]::')).Count 'and the function makes no static File call'
+    # The wait loop judges what it read: the lines go to Test-LoopHeadPresent, once.
+    Assert-Equal 1 ([regex]::Matches($run, '(?m)^\s*if \(Test-LoopHeadPresent -Lines \$started\) \{ \$headSeen = \$true; break \}\s*$')).Count 'the wait loop passes the lines it read to Test-LoopHeadPresent'
+    Assert-Equal 1 ([regex]::Matches($run, 'Test-LoopHeadPresent')).Count 'and that is the only call to it in the run function'
+    # What the loop read is not replaced between the read and the judgement: the variable appears
+    # in those two lines and nowhere else in the run function.
+    Assert-Equal 2 ([regex]::Matches($run, '\$started\b')).Count 'the lines read are held in $started only by the read and the judgement'
+}
+
 Test-Case 'the marker is written AFTER the launch, so its pid is the loop that really started' {
     $start = $script:SubjectSource.IndexOf('function Invoke-WindowLoopStart')
     Assert-True ($start -gt 0) 'the run function is present'
@@ -454,6 +668,7 @@ Test-Case 'the two bounds bind alongside -NoRun' {
 
 Write-Host ''
 Write-Host ("{0} test(s), {1} failed" -f $script:TestTotal, $script:TestFailed)
+if ($script:TestSkipped -gt 0) { Write-Host ("{0} case(s) skipped on this platform (not counted above)" -f $script:TestSkipped) }
 if ($script:TestFailed -gt 0) {
     Write-Host ''
     foreach ($f in $script:TestFailures) { Write-Host "  - $f" }

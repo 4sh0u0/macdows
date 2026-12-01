@@ -250,7 +250,9 @@ struct ClipboardAppPinTests {
     }
 
     /// B-1 / H-8: who writes the three properties. The walk covers every product Swift file under
-    /// App/; Tools/ is ClipboardBridgeTests' (it must stay at zero, the harnesses' Unmanaged).
+    /// App/; Tools/ is ClipboardBridgeTests' for the mode only (there exactly
+    /// `Tools/window-smoke/LabChannelKnobs.swift` names it); the limit and the handler have no
+    /// name check across Tools/.
     @Test("B-1: in the App only AppDelegate names the three session properties: mode 2, limit 2, handler 1, in any spelling")
     func theWriters() throws {
         var walked = 0

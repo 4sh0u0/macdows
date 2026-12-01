@@ -721,8 +721,11 @@ else
 fi
 
 # 5c/5d. Lane smoke-clip-audio fold r1b: a relay job whose host-side script reads or writes the
-#     HOST clipboard -- or stages or runs a script that does -- must carry -clipboard, so that its
-#     connection does not redirect this Mac's clipboard. The list is DERIVED here, not typed: a
+#     HOST clipboard -- or stages or runs a script that does -- must carry -clipboard in its own
+#     XFREERDP_EXTRA. The relay itself keeps the redirection off (see 5e); the job's own flag is
+#     what 5d requires of every such job, and it is what the relay's program= line then shows
+#     (see the 5d note); the exact form of that line is pinned only for the two jobs 5i names.
+#     The list is DERIVED here, not typed: a
 #     Scripts/lab/share/*.ps1 (suites excluded) belongs to it when its text names the clipboard in
 #     any case, or names a script already in it (closure); 5c pins the derived list to the frozen
 #     one, so a new clipboard script without a review of this rule turns it red. 5d judges every
@@ -750,6 +753,13 @@ if assert_eq "$derived" "$CLIP_HOST_SCRIPTS_FROZEN" "derived clipboard host-scri
 	pass "$CASE: the scripts that touch the host clipboard, or stage or run one that does, are exactly: $derived"
 fi
 
+# 5d note (lane registered-tidy): since lane relay-clipboard-off the relay passes -clipboard itself
+#     and drops the job's own, so the argv half of this case does not depend on the job's own
+#     XFREERDP_EXTRA. The job still has to carry it: it is what the relay's program= line shows as
+#     extra=-clipboard, the form the header of 5e describes. 5e compares that line with the job
+#     file's own value, so it does not go red when a job file loses its XFREERDP_EXTRA; this case does.
+#     This case judges only that the job's own value contains -clipboard as a word; the exact shape
+#     of the program= line for the two jobs of the frozen batch is held by 5i.
 begin '5d clipboard relay jobs carry -clipboard'
 clip_jobs=0; clip_ok=0; clip_failed=''
 for jobfile in "$LAB"/jobs/*.env; do
@@ -875,8 +885,7 @@ fi
 # 5g. No job.env content can turn the redirection back on. This case tries two routes (the
 #     enabling spellings in XFREERDP_EXTRA; a function or variable named like the relay's own): the
 #     run still ends with exactly one -clipboard and no /clipboard or +clipboard element anywhere
-#     in the argv. A CMDARGS or PROGRAM that carries such a spelling is not tried by any case: both
-#     go into the one /app element (the relay's code; 5b pins that element for the tracked jobs).
+#     in the argv. A CMDARGS or PROGRAM that carries such a spelling is tried by 5h.
 #     The shell-definition half is a regression guard that duplicates 10b/10c (job.env runs in a
 #     subshell, so those names cannot reach the relay's shell); the enabling-spelling half is this
 #     case's own.
@@ -903,6 +912,81 @@ for value in '+clipboard' '/clipboard' '/clipboard:direction-to:all' '+clipboard
 done
 if [ -z "$reasons" ]; then
 	pass "$CASE: neither shell definitions in job.env nor the enabling spellings in XFREERDP_EXTRA can change the one -clipboard; the enabling spellings are refused (65) before any dial"
+else
+	fail "$CASE:$reasons"
+fi
+
+# 5h. An enabling clipboard spelling in PROGRAM or CMDARGS. The relay's checks on these keys are that
+#     PROGRAM is non-empty and that no job.env value spans more than one line, so no enabling
+#     spelling is refused here. Both values are joined into the one
+#     `/app:program:<PROGRAM>[,cmd:<CMDARGS>]` argv element, and this case holds that the spelling
+#     stays inside that element: it is not an element of its own, it appears nowhere else in the
+#     argv, and the run still has exactly one -clipboard. The /app element is cut out of the
+#     recorded argv by its exact expected text, so a spelling that leaked out of it is left behind
+#     and found, for the values tried here: four in CMDARGS (one of them with a space) and three in PROGRAM.
+begin '5h enabling spellings in PROGRAM or CMDARGS stay inside the /app element'
+reasons=''
+for key in PROGRAM CMDARGS; do
+	values=('+clipboard' '/clipboard' '/clipboard:direction-to:all')
+	# CMDARGS also gets one value with a space, which an unquoted "$APP_SPEC" would split.
+	if [ "$key" = CMDARGS ]; then values+=('-NoProfile +clipboard'); fi
+	for value in "${values[@]}"; do
+		if [ "$key" = PROGRAM ]; then
+			app_el="/app:program:${value}"
+			printf 'PROGRAM=%q\nTIMEOUT=5\n' "$value" > "$SBRUNTIME/job.env"
+		else
+			prog='C:\Windows\System32\notepad.exe'
+			app_el="/app:program:${prog},cmd:${value}"
+			printf 'PROGRAM=%q\nCMDARGS=%q\nTIMEOUT=5\n' "$prog" "$value" > "$SBRUNTIME/job.env"
+		fi
+		: > "$LABTEST_TRACE"
+		run_relay "$SBLAB/relay.command" "" exit0
+		argv="$(xfreerdp_argv)"
+		n_flag="$(printf '%s\n' "$argv" | grep -oF '[-clipboard]' | grep -c '' || true)"
+		n_spell="$(printf '%s\n' "$argv" | grep -oF -- "$value" | grep -c '' || true)"
+		rest="${argv/"[$app_el]"/}"
+		[ "$(xfreerdp_calls)" = 1 ] || reasons="$reasons $key=[$value]-not-dialled-once;"
+		[ "$n_flag" = 1 ] || reasons="$reasons $key=[$value]-flags=$n_flag;"
+		[ "$rest" != "$argv" ] || reasons="$reasons $key=[$value]-no-exact-app-element;"
+		[[ "$rest" != *'+clipboard'* && "$rest" != *'/clipboard'* ]] || reasons="$reasons $key=[$value]-spelling-outside-app-element;"
+		[ "$n_spell" = 1 ] || reasons="$reasons $key=[$value]-spelling-count=$n_spell;"
+		[ "$(last_line)" = "DONE exit=0" ] || reasons="$reasons $key=[$value]-last-line=[$(last_line)];"
+		grep -qxF '[relay] clipboard-redirection=off' "$LOG" || reasons="$reasons $key=[$value]-no-clipboard-log-line;"
+	done
+done
+if [ -z "$reasons" ]; then
+	pass "$CASE: +clipboard, /clipboard and /clipboard:direction-to:all in PROGRAM or in CMDARGS, and -NoProfile +clipboard in CMDARGS, are accepted, appear once and only inside the /app element, and the run still passes exactly one -clipboard"
+else
+	fail "$CASE:$reasons"
+fi
+
+# 5i. Lane registered-tidy fold r1. The relay's program= line, written at relay.command's
+#     `echo "[relay] program=${PROGRAM} timeout=${TIMEOUT}s extra=${XFREERDP_EXTRA:-<none>}"`, shows the
+#     job's own XFREERDP_EXTRA (see the header of 5e). For the two jobs named below, whose program=
+#     line the batch judges read in that form, the line must end in `extra=-clipboard` exactly.
+#     The jobs are named here, not derived as in 5d: this pins those two logs, not every clipboard job. 5d only
+#     asks that the job's value contains -clipboard as a word, and 5e compares the line with the
+#     job's own value, so a value such as ' -clipboard' passes both; this case does not. A job file
+#     that does not exist is red.
+begin '5i two named clipboard jobs: program= line ends in extra=-clipboard'
+reasons=''
+for jobname in stage-clip-audio-path.env readback-clip-audio-path.env; do
+	if [ ! -f "$LAB/jobs/$jobname" ]; then
+		reasons="$reasons $jobname-missing;"
+		continue
+	fi
+	cp "$LAB/jobs/$jobname" "$SBRUNTIME/job.env" || exit 1
+	: > "$LABTEST_TRACE"
+	: > "$LOG"
+	run_relay "$SBLAB/relay.command" "" exit0
+	n_shape="$(grep -cE '^\[relay\] program=.* extra=-clipboard$' "$LOG" || true)"
+	n_prog="$(grep -c '^\[relay\] program=' "$LOG" || true)"
+	[ "$n_shape" = 1 ] || reasons="$reasons $jobname-shape-lines=$n_shape;"
+	[ "$n_prog" = 1 ] || reasons="$reasons $jobname-program-lines=$n_prog;"
+	[ "$(last_line)" = "DONE exit=0" ] || reasons="$reasons $jobname-last-line=[$(last_line)];"
+done
+if [ -z "$reasons" ]; then
+	pass "$CASE: the stage and readback clipboard jobs each log exactly one program= line, and it ends in extra=-clipboard"
 else
 	fail "$CASE:$reasons"
 fi
@@ -2318,7 +2402,7 @@ fi
 
 # Every case must have reported (review r2 B1): a case that neither passed nor failed would
 # otherwise vanish from the tally with exit 0.
-EXPECTED_CASES=73
+EXPECTED_CASES=75
 if [ $((PASSES + FAILURES)) -ne "$EXPECTED_CASES" ]; then
 	fail "case tally: $((PASSES + FAILURES)) cases reported, expected $EXPECTED_CASES -- a case produced no verdict"
 fi

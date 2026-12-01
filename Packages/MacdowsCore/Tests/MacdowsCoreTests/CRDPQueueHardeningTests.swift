@@ -156,6 +156,24 @@ struct CRDPQueueWakeupDrivenTests {
         let producerCount = 3
         let perProducer = 20_000
 
+        // Headroom under the default ceiling: 3 * 20_000 = 60_000 events against the
+        // 65536-event ceiling that crdpq_control_create applies (crdpq.h:821-823, and
+        // crdpq.h:826 for the same figure), which leaves 5_536 events of headroom.
+        // The header does not export the figure, so the literal below repeats it; keep it in
+        // step with crdpq.h. The return value of crdpq_post is discarded below, and a post
+        // into a back buffer that is at the ceiling and full is rejected and counted in
+        // crdpq_dropped_count (crdpq.h:842-853). If the total passed the ceiling and the
+        // consumer fell far enough behind, the rejected posts would fail the dropped-count
+        // check at the end, and the received total would fall short as well, although the
+        // queue would be behaving as documented. While the total stays at or below the
+        // ceiling, no post can be rejected for being at the ceiling, because the back buffer
+        // never holds more than the events posted so far.
+        let defaultCeiling = 65_536
+        #expect(
+            producerCount * perProducer <= defaultCeiling,
+            "producers x events (\(producerCount * perProducer)) must not exceed the default ceiling (\(defaultCeiling)); otherwise a rejected post would fail the dropped-count check below, and the received total with it"
+        )
+
         let wakeupCounter = CRDPQAtomicCounter()
         let ctx = Unmanaged.passUnretained(wakeupCounter).toOpaque()
         let q = crdpq_control_create(crdpqCounterCallback, ctx)
@@ -209,6 +227,11 @@ struct CRDPQueueWakeupDrivenTests {
         let leftover = drainToArray(q).count
         totalReceived += leftover
         #expect(leftover == 0, "a final unconditional drain found leftover events — a wakeup was lost")
+        // Read after the producers finished and the queue was drained: the queue itself says whether
+        // it rejected any post (crdpq_dropped_count takes the queue's lock, crdpq_control.c). A
+        // rejection fails the dropped-count line below and the received-total line after it; a lost
+        // event without a rejection fails only the received-total line.
+        #expect(crdpq_dropped_count(q) == 0, "a post was rejected and counted in crdpq_dropped_count; that is a rejection, not a lost wakeup or a lost event")
         #expect(totalReceived == producerCount * perProducer, "no event may be lost or duplicated")
         #expect(wakeupDrivenDrains > 0, "sanity: the wakeup-driven loop must have actually drained via a real wakeup at least once, not only via the final unconditional catch-all")
     }

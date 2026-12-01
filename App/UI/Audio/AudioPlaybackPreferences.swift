@@ -45,7 +45,8 @@ final class AudioPlaybackPreferences: ObservableObject {
     var sessionMode: CRAudioPlaybackMode { Self.sessionMode(playOnThisMac: playOnThisMac) }
 
     /// On -> `.on`, off -> `.off`. The App never hands a session `.unmanaged`: that value is the
-    /// bridge's default for the harnesses, which never set it.
+    /// bridge's default. The tools under `Tools/` leave it in place; only window-smoke can change it,
+    /// and only when its `WINDOW_SMOKE_AUDIO` knob is set (see `Tools/window-smoke/LabChannelKnobs.swift`).
     nonisolated static func sessionMode(playOnThisMac: Bool) -> CRAudioPlaybackMode {
         playOnThisMac ? .on : .off
     }

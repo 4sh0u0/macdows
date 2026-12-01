@@ -852,8 +852,8 @@ else
 fi
 
 # -- 17. a hand-launched lane stages the share on its own ------------------------------------
-# run-matrix.sh drives 4 of jobs/'s 11 relay jobs (regprobe, matrix-verify, matrix-negative,
-# logoff). The other 7 -- e.g. stage-path, logoff-path, readback, host-agent-tests,
+# run-matrix.sh drives four relay jobs from jobs/ (regprobe, matrix-verify, matrix-negative,
+# logoff). The other relay jobs -- e.g. stage-path, logoff-path, readback, host-agent-tests,
 # server-snapshot -- are launched by hand, straight through run-scenario.sh, and were the
 # reason staging ended up in that script rather than in run-matrix.sh: staged from run-matrix
 # alone, a hand-launched lane would run against whatever the last matrix run left in the share,
@@ -1004,13 +1004,17 @@ done
 # Guards the future (jobs-twins brief, deliverable 5 case B): a new `||alias` job added to
 # jobs/ later must either ship its own <name>-path.env twin or be added to the explicit
 # allow-list below, or this case fails. The allow-list is the Enforce-window matrix's own
-# alias-only jobs (out of scope for this lane, per the brief). Default-deny only -- no filename
+# alias-only jobs (out of scope for this lane, per the brief). Every name on it must also be
+# an existing alias job with no -path.env twin: a job that gains a twin (as readback did with
+# readback-path.env) is paired by the first branch below and its allow-list entry is dead, so
+# the last loop of this case fails on such an entry, and on a name with no alias job, instead of
+# letting the list keep names nothing needs. Default-deny only -- no filename
 # exemptions (gate r1 I-2): a file with no PROGRAM= line simply never matches the `||` check
 # below and is skipped by that, not by a separate carve-out. Runs against $LAB/jobs directly --
 # these files are never mutated by any case in this suite (only $SBLAB/jobs and $SBRUNTIME
 # are), so a plain read of the tracked tree is exactly what a "source pin" is for.
 begin jobs-fullpath-pin 'every jobs/*-path.env has one single-assignment full-path PROGRAM=; every alias job is paired or allow-listed'
-ENFORCE_WINDOW_ONLY='host-agent-tests matrix-verify regprobe readback'
+ENFORCE_WINDOW_ONLY='host-agent-tests matrix-verify regprobe'
 path_count=0
 for f in "$LAB"/jobs/*-path.env; do
 	[ -f "$f" ] || continue
@@ -1048,6 +1052,35 @@ for f in "$LAB"/jobs/*.env; do
 		pass "$CASE: alias job $base is Enforce-window allow-listed"
 	else
 		fail "$CASE: alias job $base has neither a $base-path.env twin nor an Enforce-window allow-list entry"
+	fi
+done
+# No name appears twice in the allow-list (a repeated entry would pass both loops below twice
+# and read as two live entries).
+dup_names=""
+seen_names=" "
+for a in $ENFORCE_WINDOW_ONLY; do
+	case "$seen_names" in
+	*" $a "*) dup_names="$dup_names $a" ;;
+	*) seen_names="$seen_names$a " ;;
+	esac
+done
+if [ -z "$dup_names" ]; then
+	pass "$CASE: the Enforce-window allow-list names no job twice"
+else
+	fail "$CASE: the Enforce-window allow-list names a job more than once:$dup_names -- remove the repeated entries from ENFORCE_WINDOW_ONLY"
+fi
+# Every allow-list entry must be live: an existing alias job (PROGRAM='||...') with no
+# <name>-path.env twin. Each violation names the entry and which condition it breaks.
+for a in $ENFORCE_WINDOW_ONLY; do
+	if [ -f "$LAB/jobs/$a.env" ] && grep -qE "^PROGRAM='\\|\\|" "$LAB/jobs/$a.env"; then
+		pass "$CASE: allow-list entry $a is an existing alias job"
+	else
+		fail "$CASE: allow-list entry $a has no alias job jobs/$a.env with a PROGRAM='||...' line -- remove it from ENFORCE_WINDOW_ONLY"
+	fi
+	if [ ! -f "$LAB/jobs/$a-path.env" ]; then
+		pass "$CASE: allow-list entry $a has no $a-path.env twin"
+	else
+		fail "$CASE: allow-list entry $a has a twin jobs/$a-path.env, so the entry is dead -- remove it from ENFORCE_WINDOW_ONLY"
 	fi
 done
 

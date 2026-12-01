@@ -22,7 +22,9 @@ import Testing
 //    AppKit / Foundation (H-4), the mode-to-mask table carries no FILES bit (H-7), Unmanaged writes
 //    nothing and the step runs once before the subscriptions (H-8), the callbacks send only the two
 //    on-the-spot replies (H-10), the log lines carry numbers only (H-6), and no file under App/ or
-//    Tools/ sets the mode.
+//    Tools/ sets the mode except AppDelegate (two assignments, in `App/Macdows/AppDelegate.swift`)
+//    and the lab-knob file `Tools/window-smoke/LabChannelKnobs.swift` (see the notes on the
+//    property pin below).
 //
 // What neither reaches (left to the in-person acceptance batch): what the host does -- whether the
 // RemoteApp session's clipboard process runs, when it is ready, whether it echoes an announcement,

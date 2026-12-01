@@ -16,8 +16,8 @@ import Testing
 //    path, once, before the frozen subscription block; that the two privacy writes come first and
 //    fail closed on both managed paths; that Off removes earlier entries or refuses; the On
 //    arguments as literals; the two probes' bodies; that the App never calls the test probes and
-//    that nothing but that one call names the mode in the bridge, in any spelling, and no harness
-//    under `Tools/` names it at all;
+//    that nothing but that one call names the mode in the bridge, in any spelling, and that under
+//    `Tools/` only `Tools/window-smoke/LabChannelKnobs.swift` names it;
 //  * the name checks themselves, run on fixture strings in the spellings a harness or the bridge
 //    could use (gate r1 I-1: a case-sensitive `audioPlaybackMode` substring missed the ObjC
 //    message send `[session setAudioPlaybackMode:]`).
@@ -280,7 +280,8 @@ func audioPlaybackModePropertyMentions(in code: String) -> Int {
 }
 
 /// Whether `text` names the mode at all, the type included, in any case -- the rule for the
-/// harnesses under `Tools/`, which stay Unmanaged by never touching it.
+/// files under `Tools/`; exactly the lab-knob file `Tools/window-smoke/LabChannelKnobs.swift` names
+/// it, and a session stays Unmanaged unless window-smoke's `WINDOW_SMOKE_AUDIO` knob is set.
 func audioPlaybackModeIsNamed(in text: String) -> Bool {
     text.range(of: "audioplaybackmode", options: .caseInsensitive) != nil
 }
@@ -473,7 +474,8 @@ struct AudioPlaybackBridgePinTests {
     /// in any spelling -- the getter, the ObjC message `setAudioPlaybackMode:` (which a
     /// case-sensitive `audioPlaybackMode` substring does not contain), the synthesized ivar, a KVC
     /// key. A write anywhere in the bridge -- in `-start`, or in the pre-connect step right before
-    /// the read -- would turn every harness's Unmanaged and the App's Off into something else.
+    /// the read -- would turn the Unmanaged of every harness run without window-smoke's
+    /// `WINDOW_SMOKE_AUDIO` knob, and the App's Off, into something else.
     @Test("the pre-connect step reads the mode once and calls the step once, before the frozen subscription block; nothing else in the bridge names the property")
     func theCallSiteIsBeforeTheSubscriptions() throws {
         let raw = try audioSource(Self.bridge)
