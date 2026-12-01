@@ -448,6 +448,75 @@ else
 	pin present missing "bridge-smoke sources"
 fi
 
+echo "== lane smoke-clip-audio: the lab-channel knobs =="
+# The four session properties are written ONLY in Tools/window-smoke/LabChannelKnobs.swift (its own
+# shape is pinned by MacdowsAppTests' ClipboardBridgeTests), so main.swift must not spell either mode
+# property in any case, and reaches them through exactly two apply calls, each on the line right
+# before a `.start()` -- the first connect and the cycle restart -- and touches the tally through
+# exactly those two calls and the one readout call (no other `labChannels.` use, one tally). "Unset
+# touches nothing" is the self-test's case labChannelUnsetTouchesNothing, which drives that same
+# applyBeforeStart on a recording double; the lab file's every mention of the four names is pinned
+# by MacdowsAppTests (theLabKnobFileNamesThePropertiesOnlyInFrozenPlaces).
+KNOBS_SRC="$(dirname "$SRC")/LabChannelKnobs.swift"
+pin 0 "$(grep -ciE 'clipboardmode|audioplaybackmode|clipboardbytelimit|clipboardeventhandler' "$SRC" || true)" "main.swift names none of the four channel properties"
+pin 2 "$(code_only | grep -cE '^[[:space:]]*labChannels\.applyBeforeStart\(to: (newSession|session)\)$' || true)" "two applyBeforeStart call sites"
+pin 2 "$(code_only | grep -A1 -E '^[[:space:]]*labChannels\.applyBeforeStart\(to: ' | grep -cE '^[[:space:]]*(newSession|session)\.start\(\)$' || true)" "each applyBeforeStart is right before a .start()"
+pin 1 "$(code_only | grep -cE 'labChannels\.readoutLines\(session: session\)' || true)" "one readout print site (both exits)"
+pin 3 "$(code_only | grep -oE 'labChannels\.' | grep -c . || true)" "labChannels is used by the two applyBeforeStart calls and the readout only"
+pin 1 "$(code_only | grep -oE 'LabClipboardTally\(' | grep -c . || true)" "one tally"
+pin 0 "$(code_only | grep -cE 'LabChannelKnobs\.(apply|plan)\(' || true)" "main.swift does not call apply or plan itself"
+# fold r1: what reaches applyBeforeStart is the parsed environment, one hop out as well -- the knob
+# block is frozen line for line (the three variable names, the `.ok` branch's `return parsed`, the
+# refusal exit), the tally is built from it in exactly one line, `labChannelKnobs` is named only
+# there, and main.swift builds no Parsed value of its own.
+LAB_KNOB_BLOCK_EXPECTED='let labChannelKnobs: LabChannelKnobs.Parsed = {
+    let env = ProcessInfo.processInfo.environment
+    switch LabChannelKnobs.parse(clipboard: env["WINDOW_SMOKE_CLIPBOARD"], audio: env["WINDOW_SMOKE_AUDIO"],
+                                 offer: env["WINDOW_SMOKE_CLIP_OFFER"]) {
+    case .ok(let parsed):
+        print("[config] lab channels: clipboard=\(parsed.clipboard.rawValue) audio=\(parsed.audio.rawValue) "
+            + "clip-offer=\(parsed.offer ? 1 : 0)")
+        return parsed
+    case .invalid(let reason):
+        print("[config] FAIL: \(reason); refusing to run rather than silently connecting without the knob")
+        exit(LabChannelKnobs.refusalExitCode)
+    }
+}()'
+LAB_KNOB_BLOCK="$(sed -n '/^let labChannelKnobs: LabChannelKnobs.Parsed = {$/,/^}()$/p' "$SRC")"
+if [ "$LAB_KNOB_BLOCK" = "$LAB_KNOB_BLOCK_EXPECTED" ]; then pin same same "the lab knob block is frozen"; else pin frozen changed "the lab knob block is frozen"; fi
+pin 1 "$(grep -cE '^let labChannelKnobs: LabChannelKnobs\.Parsed = \{$' "$SRC" || true)" "one lab knob block"
+pin 1 "$(code_only | grep -cE '^    private let labChannels = LabClipboardTally\(parsed: labChannelKnobs\)$' || true)" "the tally is built from the parsed knobs"
+pin 2 "$(code_only | grep -oE '\blabChannelKnobs\b' | grep -c . || true)" "labChannelKnobs is named by its declaration and the tally only"
+pin 0 "$(code_only | grep -cE 'Parsed\(' || true)" "main.swift builds no Parsed value"
+# fold r2 (gate r2 B1): the pins above match spellings, so `apply (` with a space, a typealias, a
+# tally built inline or under another name, and an environment write above the frozen block all
+# passed. These count IDENTIFIERS (whitespace, line breaks and aliases do not matter), forbid
+# environment writes in main.swift, and keep the lab-knob types out of every other file here.
+pin 4 "$(code_only | grep -oE '\bLabChannelKnobs\b' | grep -c . || true)" "main.swift names LabChannelKnobs only in the self-test call and the frozen knob block"
+pin 1 "$(code_only | grep -oE '\bLabClipboardTally\b' | grep -c . || true)" "main.swift names LabClipboardTally once (the property)"
+pin 2 "$(code_only | grep -oE '\bapplyBeforeStart\b' | grep -c . || true)" "applyBeforeStart is named by its two call sites only"
+pin 4 "$(code_only | grep -oE '\blabChannels\b' | grep -c . || true)" "labChannels is named by its declaration, two applies and the readout"
+pin 2 "$(grep -lE '\b(LabChannelKnobs|LabClipboardTally)\b' "$(dirname "$SRC")"/*.swift | grep -c . || true)" "only main.swift and LabChannelKnobs.swift name the lab-knob types"
+# fold r2b (gate r2b B1): an alias (typealias LK = LabChannelKnobs), a function value
+# (let f = setenv) or a third source file got past the counts above; these name no spelling.
+pin 0 "$(code_only | grep -oE '\b(apply|Plan)\b' | grep -c . || true)" "main.swift never names apply or Plan (any spelling, alias or not)"
+pin 0 "$(code_only | grep -oE '\b(setenv|putenv|unsetenv)\b' | grep -c . || true)" "main.swift names no environment writer, called or not"
+WS_SWIFT_FILES=("$(dirname "$SRC")"/*.swift)
+pin 2 "${#WS_SWIFT_FILES[@]}" "Tools/window-smoke holds exactly main.swift and LabChannelKnobs.swift"
+# fold r2c (gate r2c B1): no runtime route to a session setter in main.swift -- KVC, selectors,
+# the ObjC runtime, raw pointers. A name list (main.swift is too large to freeze whole); forKey,
+# value(for and withUnsafe have ordinary uses here and are not listed.
+pin 0 "$(code_only | grep -oE '\b(setValue|setValuesForKeys|perform|performSelector|NSSelectorFromString|Selector|NSClassFromString|unsafeBitCast|dlsym|Unmanaged)\b|\b(class_|object_|method_|ivar_|objc_)[A-Za-z]*' | grep -c . || true)" "main.swift has no KVC, selector, runtime or raw-pointer route to a session setter"
+pin 1 "$(code_only | grep -cE 'exit\(LabChannelKnobs\.refusalExitCode\)' || true)" "the knob refusal exits"
+if [ -f "$KNOBS_SRC" ]; then
+	pin 1 "$(grep -cE '^    static func apply<S: LabChannelSettable>\(' "$KNOBS_SRC" || true)" "LabChannelKnobs.swift: one apply"
+else
+	pin present missing "LabChannelKnobs.swift"
+fi
+# This harness never reads or writes this Mac's pasteboard: no NSPasteboard in ANY of its sources
+# (comments included -- a name in prose is a cheap price for a closed rule).
+pin 0 "$(cat "$(dirname "$SRC")"/*.swift | grep -c 'NSPasteboard' || true)" "no NSPasteboard anywhere in Tools/window-smoke"
+
 echo "== summary =="
 printf 'failures=%s\n' "$FAILURES"
 [ "$FAILURES" -eq 0 ]

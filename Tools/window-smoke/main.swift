@@ -2917,6 +2917,9 @@ enum WindowSmokeGateSelfTest {
             "workAreaEvidenceLineOffAndNothingArmsIgnoreTheDeclaredDesktop: the forced-off and resolves-to-nothing lines send nothing, so a declared desktop changes neither"
         )
 
+        // --- lane smoke-clip-audio: the lab-channel knobs (cases live in LabChannelKnobs.swift) ----
+        for (condition, name) in LabChannelKnobs.selfTestCases() { expect(condition, name) }
+
         print("[selftest] overall: \(ok ? "PASS" : "FAIL")")
         // rev-L9 M-4: `Scripts/run-window-smoke.command:192-193` records `DONE exit=<rc>` via `launcher_done` and its callers
         // read that line as the whole verdict. A `WINDOW_SMOKE_SELFTEST=1` leaked into the
@@ -3162,6 +3165,26 @@ let advertisedScaleKnob: AdvertisedScaleKnob.Parsed = {
         exit(4)
     }
     return parsed
+}()
+
+/// WINDOW_SMOKE_CLIPBOARD / WINDOW_SMOKE_AUDIO / WINDOW_SMOKE_CLIP_OFFER (lane smoke-clip-audio): the
+/// lab-channel experiment knobs, parsed and applied by LabChannelKnobs.swift -- the one file under
+/// Tools/ allowed to touch the session's channel settings. Unset = today's connection (no session
+/// setting written, so the same wire behaviour); stdout gains the three readout lines only.
+/// Fatal on a malformed value, evaluated HERE like the two knobs above, before anything touches
+/// host.env or a socket; exit code 5 is this refusal's own.
+let labChannelKnobs: LabChannelKnobs.Parsed = {
+    let env = ProcessInfo.processInfo.environment
+    switch LabChannelKnobs.parse(clipboard: env["WINDOW_SMOKE_CLIPBOARD"], audio: env["WINDOW_SMOKE_AUDIO"],
+                                 offer: env["WINDOW_SMOKE_CLIP_OFFER"]) {
+    case .ok(let parsed):
+        print("[config] lab channels: clipboard=\(parsed.clipboard.rawValue) audio=\(parsed.audio.rawValue) "
+            + "clip-offer=\(parsed.offer ? 1 : 0)")
+        return parsed
+    case .invalid(let reason):
+        print("[config] FAIL: \(reason); refusing to run rather than silently connecting without the knob")
+        exit(LabChannelKnobs.refusalExitCode)
+    }
 }()
 
 /// WINDOW_SMOKE_WORK_AREA (F-ja-4 lane E; fixture-only, the App target never reads it): whether this
@@ -4453,6 +4476,8 @@ final class WindowSmokeDelegate: NSObject, NSApplicationDelegate {
     private let inputTestMode: InputTestMode?
 
     private var session: CRSession!
+    /// Lane smoke-clip-audio: the lab-channel knobs' handler state (LabChannelKnobs.swift).
+    private let labChannels = LabClipboardTally(parsed: labChannelKnobs)
     private var registry: RemoteWindowRegistry!
     private var drainTimer: Timer?
     private var startTime: Date!
@@ -5338,6 +5363,8 @@ final class WindowSmokeDelegate: NSObject, NSApplicationDelegate {
                 self?.drainNow()
             }
         }
+        // Lane smoke-clip-audio: the lab-channel knobs, before `-start` (no-op while both are unset).
+        labChannels.applyBeforeStart(to: newSession)
         newSession.start()
 
         if cyclesTotal > 1 {
@@ -5514,6 +5541,8 @@ final class WindowSmokeDelegate: NSObject, NSApplicationDelegate {
     private func printMeasurementSummaries() {
         print(gfxTargetHints.summaryLine)
         print(f1Measurements.summaryLine)
+        // Lane smoke-clip-audio: `[smoke-clip]` and `[smoke-audio]`, once per run on both exits.
+        for line in labChannels.readoutLines(session: session) { print(line) }
     }
 
     /// F1 (`docs/plans/phase3.md:130`, M1 L9b) sampled at **present time**: called from
@@ -6607,6 +6636,8 @@ final class WindowSmokeDelegate: NSObject, NSApplicationDelegate {
         cycleIndex += 1
         cycleStartedAt = Date()
         cycleDeadline = Date().addingTimeInterval(25)
+        // Lane smoke-clip-audio: written again before every restart, like the App's reconnect hook.
+        labChannels.applyBeforeStart(to: session)
         session.start()
     }
 

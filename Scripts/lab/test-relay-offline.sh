@@ -679,6 +679,108 @@ else
 	fail "$CASE: $jobs_ok of $jobs_total tracked jobs produced the expected /app argument (failed: ${jobs_failed:-none}; total<7 means jobs/ shrank)"
 fi
 
+# 5b. Lane smoke-clip-audio fold r1b: the WHOLE argv vector of every tracked relay job, rebuilt
+#     here from the job's own keys in the relay's fixed order (/v /u /p /cert:ignore, the
+#     XFREERDP_EXTRA tokens, the /app spec, /drive, /gfx). The -clipboard shape added to the
+#     allowlist must change nothing for a job that does not name it: this pins every job's vector
+#     element for element, so a default token or a reordering turns it red.
+begin '5b tracked jobs: whole argv vector'
+vec_ok=0; vec_total=0; vec_failed=''
+for jobfile in "$LAB"/jobs/*.env; do
+	case "$(basename "$jobfile")" in etw-*.env | smoke-*.env | checkpoint-*.env) continue ;; esac
+	vec_total=$((vec_total + 1))
+	: > "$LABTEST_TRACE"
+	cp "$jobfile" "$SBRUNTIME/job.env" || exit 1
+	expected="$(
+		# shellcheck source=/dev/null
+		. "$jobfile" >/dev/null 2>&1
+		spec="/app:program:${PROGRAM}"
+		if [ -n "${CMDARGS:-}" ]; then spec="${spec},cmd:${CMDARGS}"; fi
+		v="[/v:192.0.2.10] [/u:labtest-placeholder] [/p:LABTEST-PLACEHOLDER-SECRET-3f9a] [/cert:ignore]"
+		set -f
+		for tok in ${XFREERDP_EXTRA:-}; do v="$v [$tok]"; done
+		set +f
+		printf '%s [%s] [/drive:lab,%s] [/gfx:AVC420]' "$v" "$spec" "$SBRUNTIME/share"
+	)"
+	run_relay "$SBLAB/relay.command" "" exit0
+	argv="$(xfreerdp_argv)"
+	if [ "$(xfreerdp_calls)" = "1" ] && [ "${argv#* argv0=* }" = "$expected" ] && [ "$(last_line)" = "DONE exit=0" ]; then
+		vec_ok=$((vec_ok + 1))
+	else
+		vec_failed="$vec_failed$(basename "$jobfile") "
+		note "$(basename "$jobfile"): expected vector: $expected"; note "got: $argv"
+	fi
+done
+if [ "$vec_total" -ge 7 ] && [ "$vec_ok" -eq "$vec_total" ]; then
+	pass "$CASE: all $vec_total tracked relay jobs reach xfreerdp with exactly the vector their keys spell, in the relay's order"
+else
+	fail "$CASE: $vec_ok of $vec_total tracked relay jobs had the expected argv vector (failed: ${vec_failed:-none})"
+fi
+
+# 5c/5d. Lane smoke-clip-audio fold r1b: a relay job whose host-side script reads or writes the
+#     HOST clipboard -- or stages or runs a script that does -- must carry -clipboard, so that its
+#     connection does not redirect this Mac's clipboard. The list is DERIVED here, not typed: a
+#     Scripts/lab/share/*.ps1 (suites excluded) belongs to it when its text names the clipboard in
+#     any case, or names a script already in it (closure); 5c pins the derived list to the frozen
+#     one, so a new clipboard script without a review of this rule turns it red. 5d judges every
+#     tracked relay job by the .ps1 names in its PROGRAM/CMDARGS, not by job name.
+CLIP_HOST_SCRIPTS_FROZEN='clip-read.ps1 clip-stim.ps1 readback-clip-audio.ps1 stage-clip-audio.ps1'
+clip_host_scripts() {
+	local list='' grew=1 f n
+	while [ "$grew" = 1 ]; do
+		grew=0
+		for f in "$LAB"/share/*.ps1; do
+			n="$(basename "$f")"
+			case "$n" in *.Tests.ps1) continue ;; esac
+			case " $list " in *" $n "*) continue ;; esac
+			local hit=0 m
+			if grep -qi 'clipboard' "$f"; then hit=1; fi
+			for m in $list; do if grep -qF "$m" "$f"; then hit=1; fi; done
+			if [ "$hit" = 1 ]; then list="$list $n"; grew=1; fi
+		done
+	done
+	printf '%s\n' "$list" | tr ' ' '\n' | grep -v '^$' | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//'
+}
+begin '5c clipboard host-script list'
+derived="$(clip_host_scripts)"
+if assert_eq "$derived" "$CLIP_HOST_SCRIPTS_FROZEN" "derived clipboard host-script list"; then
+	pass "$CASE: the scripts that touch the host clipboard, or stage or run one that does, are exactly: $derived"
+fi
+
+begin '5d clipboard relay jobs carry -clipboard'
+clip_jobs=0; clip_ok=0; clip_failed=''
+for jobfile in "$LAB"/jobs/*.env; do
+	case "$(basename "$jobfile")" in etw-*.env | smoke-*.env | checkpoint-*.env) continue ;; esac
+	launched="$(
+		# shellcheck source=/dev/null
+		. "$jobfile" >/dev/null 2>&1
+		printf '%s %s\n' "${PROGRAM:-}" "${CMDARGS:-}" | grep -oE '[A-Za-z0-9_.-]+\.ps1' | sed 's#.*\\##'
+	)"
+	touches=0
+	for n in $launched; do case " $derived " in *" $n "*) touches=1 ;; esac; done
+	[ "$touches" = 1 ] || continue
+	clip_jobs=$((clip_jobs + 1))
+	extra="$(
+		# shellcheck source=/dev/null
+		. "$jobfile" >/dev/null 2>&1
+		printf '%s' "${XFREERDP_EXTRA:-}"
+	)"
+	: > "$LABTEST_TRACE"
+	cp "$jobfile" "$SBRUNTIME/job.env" || exit 1
+	run_relay "$SBLAB/relay.command" "" exit0
+	argv="$(xfreerdp_argv)"
+	if [[ " $extra " == *' -clipboard '* ]] && [[ "${argv%%\[/app:program:*}" == *'[-clipboard]'* ]] && [ "$(last_line)" = "DONE exit=0" ]; then
+		clip_ok=$((clip_ok + 1))
+	else
+		clip_failed="$clip_failed$(basename "$jobfile") "
+	fi
+done
+if [ "$clip_jobs" -ge 2 ] && [ "$clip_ok" -eq "$clip_jobs" ]; then
+	pass "$CASE: all $clip_jobs relay jobs that launch a clipboard host script carry -clipboard, and it reaches xfreerdp before the /app spec"
+else
+	fail "$CASE: $clip_ok of $clip_jobs clipboard relay jobs carry -clipboard into the argv (failed: ${clip_failed:-none}; fewer than 2 means the jobs were not found)"
+fi
+
 # 6. xfreerdp's own failure is not the relay's: the relay still writes DONE exit=0 (its
 #    contract is "the run happened"; the job's verdict lives in the share output).
 begin '6 xfreerdp exit 1'
@@ -866,6 +968,57 @@ argv="$(xfreerdp_argv)"
 if assert_eq "$(xfreerdp_calls)" "1" "xfreerdp invocations" && assert_argv_has "$argv" '/scale:140' && assert_lacks "$LABTEST_TRACE" "$(printf '\r')" \
 	&& assert_eq "$(last_line)" "DONE exit=0" "last line"; then
 	pass "$CASE: a trailing CR on XFREERDP_EXTRA is stripped; /scale:140 accepted; no CR reaches the argv"
+fi
+
+# 12f-12h. Lane smoke-clip-audio fold r1b: the literal -clipboard, alone or beside the other shapes
+#     in any order, at most once; every other spelling is refused before any connection.
+begin '12f XFREERDP_EXTRA -clipboard alone'
+printf 'PROGRAM=%q\nXFREERDP_EXTRA=%q\nTIMEOUT=5\n' 'C:\Windows\System32\notepad.exe' '-clipboard' > "$SBRUNTIME/job.env"
+: > "$LABTEST_TRACE"
+run_relay "$SBLAB/relay.command" "" exit0
+argv="$(xfreerdp_argv)"
+if assert_eq "$(xfreerdp_calls)" "1" "xfreerdp invocations" && assert_argv_has "$argv" '-clipboard' \
+	&& assert_eq "$(last_line)" "DONE exit=0" "last line"; then
+	if [[ "${argv%%\[/app:program:*}" == *'[/cert:ignore] [-clipboard] ' ]]; then
+		pass "$CASE: -clipboard reaches xfreerdp as its own argv element, right before the /app spec"
+	else
+		fail "$CASE: -clipboard is not the element right before the /app spec"; note "argv: $argv"
+	fi
+fi
+
+begin '12g XFREERDP_EXTRA -clipboard beside a scale shape, either order'
+reasons=''
+for value in '/scale-desktop:200 -clipboard' '-clipboard /scale:180 /dynamic-resolution'; do
+	printf 'PROGRAM=%q\nXFREERDP_EXTRA=%q\nTIMEOUT=5\n' 'C:\Windows\System32\notepad.exe' "$value" > "$SBRUNTIME/job.env"
+	: > "$LABTEST_TRACE"
+	run_relay "$SBLAB/relay.command" "" exit0
+	argv="$(xfreerdp_argv)"
+	want=''
+	for tok in $value; do want="$want [$tok]"; done
+	[ "$(xfreerdp_calls)" = "1" ] || reasons="$reasons [$value]-not-dialled;"
+	[[ "${argv%%\[/app:program:*}" == *"[/cert:ignore]$want " ]] || reasons="$reasons [$value]-tokens-not-in-order;"
+	[ "$(last_line)" = "DONE exit=0" ] || reasons="$reasons [$value]-not-done-0;"
+done
+if [ -z "$reasons" ]; then
+	pass "$CASE: -clipboard is accepted before or after the scale shapes and passed in the job's order"
+else
+	fail "$CASE:$reasons"
+fi
+
+begin '12h XFREERDP_EXTRA clipboard spellings outside the one literal'
+reasons=''
+for value in '+clipboard' '/clipboard' '/clipboard:direction-to:off' '-Clipboard' '-CLIPBOARD' '-clipboardx' 'x-clipboard' '-clip' '--clipboard' '-clipboard -clipboard' '-clipboard:off'; do
+	printf 'PROGRAM=%q\nXFREERDP_EXTRA=%q\nTIMEOUT=5\n' 'C:\Windows\System32\notepad.exe' "$value" > "$SBRUNTIME/job.env"
+	: > "$LABTEST_TRACE"
+	run_relay "$SBLAB/relay.command" "" exit0
+	[ "$(trace_lines)" = "0" ] || reasons="$reasons [$value]-ran-xfreerdp;"
+	[ "$(last_line)" = "DONE exit=65" ] || reasons="$reasons [$value]-not-65;"
+	grep -q 'JOB-ENV-INVALID' "$LOG" || reasons="$reasons [$value]-no-JOB-ENV-INVALID;"
+done
+if [ -z "$reasons" ]; then
+	pass "$CASE: +clipboard, /clipboard[:...], case variants, prefixes, suffixes and a repeat are each refused as JOB-ENV-INVALID (65); xfreerdp never runs"
+else
+	fail "$CASE:$reasons"
 fi
 
 # 13. CLIENT PIN (2026-09-28). Homebrew's FreeRDP 3.32.0 read every redirected file as empty
@@ -2037,7 +2190,7 @@ fi
 
 # Every case must have reported (review r2 B1): a case that neither passed nor failed would
 # otherwise vanish from the tally with exit 0.
-EXPECTED_CASES=64
+EXPECTED_CASES=70
 if [ $((PASSES + FAILURES)) -ne "$EXPECTED_CASES" ]; then
 	fail "case tally: $((PASSES + FAILURES)) cases reported, expected $EXPECTED_CASES -- a case produced no verdict"
 fi

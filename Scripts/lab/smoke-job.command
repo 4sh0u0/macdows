@@ -81,6 +81,19 @@
 #                    contain it, else the run is REFUSED. The c2p-run<n> preflight: a knob this run
 #                    turns must EXIST in the checkout being built, or the run measures the default
 #                    and says nothing about the knob
+#   CLIPBOARD        empty (default) | off | on -- WINDOW_SMOKE_CLIPBOARD (lane smoke-clip-audio). Empty
+#                    leaves the knob UNSET in the child: the session stays Unmanaged, today's connection
+#                    byte for byte. off / on are passed through verbatim (on = Bidirectional, the
+#                    harness counts clipboard events and never touches this Mac's pasteboard)
+#   AUDIO            empty (default) | off | on -- WINDOW_SMOKE_AUDIO, same mapping. on PLAYS THE HOST'S
+#                    SOUND THROUGH THIS MAC'S SPEAKERS during a live run
+#   CLIP_OFFER       0 (default) | 1 -- WINDOW_SMOKE_CLIP_OFFER=1: announce one fixed ASCII test text
+#                    once; only with CLIPBOARD=on. 0 leaves the knob unset
+#   CHANNEL_DEBUG    none (default) | cliprdr | rdpsnd | both -- a CLOSED enum, mapped here to a fixed
+#                    WLOG_FILTER that raises only FreeRDP's cliprdr and/or rdpsnd client tag to DEBUG
+#                    (winpr wlog.c: comma-separated <logger>:<LEVEL>). No raw filter is accepted: other
+#                    tags at DEBUG print account names, and the evidence log is not masked. none leaves
+#                    WLOG_FILTER unset, and an inherited one is stripped (it is a managed variable)
 #
 # DONE exit=<rc> is the run's whole verdict (the window's own status is meaningless -- see the
 # bottom of this file). The wrapper's own codes and the launcher's share one space, as
@@ -109,7 +122,8 @@
 #       wrapper shares with the launcher and with every other gate in the repo, deliberately: the
 #       boundary refusal means the same thing wherever it comes from
 #   anything else: run-window-smoke.command's own DONE code, passed through (1 build/run failure,
-#   2 missing credentials, 3 declared-desktop knob, 4 advertised-scale knob, 78 its own gate).
+#   2 missing credentials, 3 declared-desktop knob, 4 advertised-scale knob, 5 the lab-channel knobs,
+#   78 its own gate).
 #   This wrapper deliberately spends NO code in 1-4. The untracked c2p-run<n>.command wrappers
 #   refused with 3, which is ALSO the launcher's declared-desktop refusal, so `DONE exit=3` meant
 #   one of two unrelated things depending on which line above it you happened to read. It now means
@@ -137,7 +151,7 @@ TAG_OK=0
 
 # THE LINE GRAMMAR. A job file is a table of values or it does not run, and this is the whole
 # statement of what "a table of values" means. Three kinds of line are admitted and nothing else:
-# blank, a comment, or an assignment to one of the sixteen keys whose VALUE is a single shell
+# blank, a comment, or an assignment to one of the twenty keys whose VALUE is a single shell
 # word. The key list is repeated by hand in the subshell read further down; case 4's pin and the M2
 # mutation proof are what keep the two honest.
 #
@@ -157,7 +171,7 @@ TAG_OK=0
 # sub-shell printf (their shape is anchored by the offline suite's M15 awk), the `read` sequence
 # that takes the printf's lines back, and the CR strip after it. The child-environment unset loop
 # iterates this list. No pin ties the four literal copies to it (registered, lane-jobkeys-desktop).
-SMOKE_JOB_KEYS='TAG BATCH DISPLAY_LOOKS_LIKE ADVERTISED_SCALE MOVE MAXIMIZE TRAY TRAY_CLICK EDGE_PROFILE EXTRA_APPS MOVE_TARGET MOVE_KEEP WORK_AREA APP APP_ARGS REQUIRE_SYMBOL'
+SMOKE_JOB_KEYS='TAG BATCH DISPLAY_LOOKS_LIKE ADVERTISED_SCALE MOVE MAXIMIZE TRAY TRAY_CLICK EDGE_PROFILE EXTRA_APPS MOVE_TARGET MOVE_KEEP WORK_AREA APP APP_ARGS REQUIRE_SYMBOL CLIPBOARD AUDIO CLIP_OFFER CHANNEL_DEBUG'
 SMOKE_JOB_KEYS_RE="${SMOKE_JOB_KEYS// /|}"
 SMOKE_SQ="'"
 SMOKE_VALUE_BARE='[A-Za-z0-9._:,%@=+/-]*'
@@ -168,7 +182,7 @@ SMOKE_JOB_LINE_RE="^[[:space:]]*(#.*)?\$|^(export )?(${SMOKE_JOB_KEYS_RE})=(${SM
 # from the environment and only the ones the job selected put back: a knob inherited from whatever
 # shell opened Terminal would otherwise turn a run silently, and "ADVERTISED_SCALE=D means the knob
 # is UNSET" is a statement about the child's environment that only holds if this list is complete.
-SMOKE_MANAGED_VARS='WINDOW_SMOKE_LOG WINDOW_SMOKE_ADVERTISED_SCALE WINDOW_SMOKE_MOVE WINDOW_SMOKE_MAXIMIZE WINDOW_SMOKE_TRAY WINDOW_SMOKE_TRAY_CLICK WINDOW_SMOKE_EDGE_PROFILE WINDOW_SMOKE_EXTRA_APPS WINDOW_SMOKE_MOVE_TARGET WINDOW_SMOKE_MOVE_KEEP WINDOW_SMOKE_APP WINDOW_SMOKE_APP_ARGS WINDOW_SMOKE_WORK_AREA'
+SMOKE_MANAGED_VARS='WINDOW_SMOKE_LOG WINDOW_SMOKE_ADVERTISED_SCALE WINDOW_SMOKE_MOVE WINDOW_SMOKE_MAXIMIZE WINDOW_SMOKE_TRAY WINDOW_SMOKE_TRAY_CLICK WINDOW_SMOKE_EDGE_PROFILE WINDOW_SMOKE_EXTRA_APPS WINDOW_SMOKE_MOVE_TARGET WINDOW_SMOKE_MOVE_KEEP WINDOW_SMOKE_APP WINDOW_SMOKE_APP_ARGS WINDOW_SMOKE_CLIPBOARD WINDOW_SMOKE_AUDIO WINDOW_SMOKE_CLIP_OFFER WLOG_FILTER WINDOW_SMOKE_WORK_AREA'
 
 # BRE-escapes a value so it can be used as a sed pattern. WIN_HOST is normally an IP literal, and
 # its dots would otherwise match any character -- close enough to look right and wrong enough to
@@ -326,10 +340,10 @@ else
     # The line NUMBER is reported, never the line: an offending line may be exactly the secret.
     BAD_LINE="$(tr -d '\r' < "$JOB" | grep -nvE "$SMOKE_JOB_LINE_RE" | head -n 1 | cut -d: -f1)"
     if [ -n "$BAD_LINE" ]; then
-        smoke_log "[smoke] JOB-ENV-INVALID -- line $BAD_LINE of smoke-job.env is neither blank, a comment, nor an assignment of a SINGLE WORD to one of the permitted keys (TAG BATCH DISPLAY_LOOKS_LIKE ADVERTISED_SCALE MOVE MAXIMIZE TRAY TRAY_CLICK EDGE_PROFILE EXTRA_APPS MOVE_TARGET MOVE_KEEP WORK_AREA APP APP_ARGS REQUIRE_SYMBOL); a value carrying a space, a separator or a backslash must be quoted, or the shell reads what follows it as a command; and a comment must be on a line of its own -- an assignment may not be followed by one, quoted or not. The line itself is not quoted here because it may BE the value that must not be printed. No run attempted"
+        smoke_log "[smoke] JOB-ENV-INVALID -- line $BAD_LINE of smoke-job.env is neither blank, a comment, nor an assignment of a SINGLE WORD to one of the permitted keys (TAG BATCH DISPLAY_LOOKS_LIKE ADVERTISED_SCALE MOVE MAXIMIZE TRAY TRAY_CLICK EDGE_PROFILE EXTRA_APPS MOVE_TARGET MOVE_KEEP WORK_AREA APP APP_ARGS REQUIRE_SYMBOL CLIPBOARD AUDIO CLIP_OFFER CHANNEL_DEBUG); a value carrying a space, a separator or a backslash must be quoted, or the shell reads what follows it as a command; and a comment must be on a line of its own -- an assignment may not be followed by one, quoted or not. The line itself is not quoted here because it may BE the value that must not be printed. No run attempted"
         SMOKE_RC=65
     else
-        # STEP 2: one subshell, sixteen keys out plus a sentinel (the keys are single-line by
+        # STEP 2: one subshell, twenty keys out plus a sentinel (the keys are single-line by
         # contract). The job instance is a per-run file under .build/ and is never sourced into
         # THIS shell: it is executed once, in a subshell, and only its keys come back out. That
         # isolates what the job can WRITE -- its variables, functions, traps and `exit` die with
@@ -357,9 +371,9 @@ else
         # job file their ONLY source. The reads below fill them again from the subshell's output.
         TAG=""; BATCH=""; DISPLAY_LOOKS_LIKE=""; ADVERTISED_SCALE=""; MOVE=""; MAXIMIZE=""
         TRAY=""; TRAY_CLICK=""; EXTRA_APPS=""; MOVE_TARGET=""; APP=""; APP_ARGS=""
-        REQUIRE_SYMBOL=""; EDGE_PROFILE=""; MOVE_KEEP=""; WORK_AREA=""; JOB_KEYS_END=""
+        REQUIRE_SYMBOL=""; EDGE_PROFILE=""; MOVE_KEEP=""; WORK_AREA=""; CLIPBOARD=""; AUDIO=""; CLIP_OFFER=""; CHANNEL_DEBUG=""; JOB_KEYS_END=""
         # shellcheck source=/dev/null
-        JOB_KEYS="$( . "$JOB" >/dev/null 2>&1 </dev/null; printf '%s\n' "${TAG:-}" "${BATCH:-}" "${DISPLAY_LOOKS_LIKE:-}" "${ADVERTISED_SCALE:-}" "${MOVE:-}" "${MAXIMIZE:-}" "${TRAY:-}" "${TRAY_CLICK:-}" "${EXTRA_APPS:-}" "${MOVE_TARGET:-}" "${APP:-}" "${APP_ARGS:-}" "${REQUIRE_SYMBOL:-}" "${EDGE_PROFILE:-}" "${MOVE_KEEP:-}" "${WORK_AREA:-}" 'END-OF-JOB-KEYS' )"
+        JOB_KEYS="$( . "$JOB" >/dev/null 2>&1 </dev/null; printf '%s\n' "${TAG:-}" "${BATCH:-}" "${DISPLAY_LOOKS_LIKE:-}" "${ADVERTISED_SCALE:-}" "${MOVE:-}" "${MAXIMIZE:-}" "${TRAY:-}" "${TRAY_CLICK:-}" "${EXTRA_APPS:-}" "${MOVE_TARGET:-}" "${APP:-}" "${APP_ARGS:-}" "${REQUIRE_SYMBOL:-}" "${EDGE_PROFILE:-}" "${MOVE_KEEP:-}" "${WORK_AREA:-}" "${CLIPBOARD:-}" "${AUDIO:-}" "${CLIP_OFFER:-}" "${CHANNEL_DEBUG:-}" 'END-OF-JOB-KEYS' )"
         {
             IFS= read -r TAG; IFS= read -r BATCH; IFS= read -r DISPLAY_LOOKS_LIKE
             IFS= read -r ADVERTISED_SCALE; IFS= read -r MOVE; IFS= read -r MAXIMIZE
@@ -367,6 +381,7 @@ else
             IFS= read -r MOVE_TARGET; IFS= read -r APP; IFS= read -r APP_ARGS
             IFS= read -r REQUIRE_SYMBOL; IFS= read -r EDGE_PROFILE; IFS= read -r MOVE_KEEP
             IFS= read -r WORK_AREA
+            IFS= read -r CLIPBOARD; IFS= read -r AUDIO; IFS= read -r CLIP_OFFER; IFS= read -r CHANNEL_DEBUG
             IFS= read -r JOB_KEYS_END
         } <<EOF_JOB_KEYS
 $JOB_KEYS
@@ -378,6 +393,8 @@ EOF_JOB_KEYS
         MOVE_TARGET="${MOVE_TARGET//$CR/}"; APP="${APP//$CR/}"; APP_ARGS="${APP_ARGS//$CR/}"
         REQUIRE_SYMBOL="${REQUIRE_SYMBOL//$CR/}"; EDGE_PROFILE="${EDGE_PROFILE//$CR/}"
         MOVE_KEEP="${MOVE_KEEP//$CR/}"; WORK_AREA="${WORK_AREA//$CR/}"
+        CLIPBOARD="${CLIPBOARD//$CR/}"; AUDIO="${AUDIO//$CR/}"; CLIP_OFFER="${CLIP_OFFER//$CR/}"
+        CHANNEL_DEBUG="${CHANNEL_DEBUG//$CR/}"
         JOB_KEYS_END="${JOB_KEYS_END//$CR/}"
         # Defaults. ADVERTISED_SCALE's is D because that is what an ABSENT knob means to the child
         # (product default, ADR-0018 U-1) -- the job file says D to say "do not turn it", and an
@@ -399,6 +416,10 @@ EOF_JOB_KEYS
         # key must measure what ships, and 1 is the job file's way of saying "do not turn it". Only
         # 0 changes the child's environment (see the mapping below).
         WORK_AREA="${WORK_AREA:-1}"
+        # Lane smoke-clip-audio: CLIPBOARD and AUDIO default to EMPTY = the knob unset (today's
+        # connection); CLIP_OFFER to 0 and CHANNEL_DEBUG to none, both of which leave the child's
+        # environment untouched.
+        CLIP_OFFER="${CLIP_OFFER:-0}"; CHANNEL_DEBUG="${CHANNEL_DEBUG:-none}"
         # TAG's verdict is computed once, here, and reused by the log-copy step at the very bottom.
         if [ "$JOB_KEYS_END" = "END-OF-JOB-KEYS" ] && printf '%s\n' "$TAG" | grep -qE '^[A-Za-z0-9._-]{1,32}$'; then
             TAG_OK=1
@@ -441,6 +462,21 @@ EOF_JOB_KEYS
             SMOKE_RC=65
         elif ! printf '%s\n' "$WORK_AREA" | grep -qE '^[01]$'; then
             smoke_log "[smoke] JOB-ENV-INVALID -- WORK_AREA must be 0 or 1 (0 sets WINDOW_SMOKE_WORK_AREA=0, which forces the work area off so the server keeps the start command's whole-desktop work area -- the pre-lane wire; 1 or absent leaves the knob unset = the product work area); no run attempted"
+            SMOKE_RC=65
+        elif ! printf '%s\n' "$CLIPBOARD" | grep -qE '^(off|on)?$'; then
+            smoke_log "[smoke] JOB-ENV-INVALID -- CLIPBOARD must be empty (the knob unset: the session stays Unmanaged), off or on; no run attempted"
+            SMOKE_RC=65
+        elif ! printf '%s\n' "$AUDIO" | grep -qE '^(off|on)?$'; then
+            smoke_log "[smoke] JOB-ENV-INVALID -- AUDIO must be empty (the knob unset: the session stays Unmanaged), off or on; no run attempted"
+            SMOKE_RC=65
+        elif ! printf '%s\n' "$CLIP_OFFER" | grep -qE '^[01]$'; then
+            smoke_log "[smoke] JOB-ENV-INVALID -- CLIP_OFFER must be 0 or 1; no run attempted"
+            SMOKE_RC=65
+        elif [ "$CLIP_OFFER" = '1' ] && [ "$CLIPBOARD" != 'on' ]; then
+            smoke_log "[smoke] JOB-ENV-INVALID -- CLIP_OFFER=1 needs CLIPBOARD=on (the offer goes out through the clipboard channel); no run attempted"
+            SMOKE_RC=65
+        elif ! printf '%s\n' "$CHANNEL_DEBUG" | grep -qE '^(none|cliprdr|rdpsnd|both)$'; then
+            smoke_log "[smoke] JOB-ENV-INVALID -- CHANNEL_DEBUG must be none, cliprdr, rdpsnd or both (a closed set: no raw log filter is accepted); no run attempted"
             SMOKE_RC=65
         elif ! printf '%s\n' "$EXTRA_APPS" | grep -qE '^[A-Za-z0-9;_-]*$'; then
             smoke_log "[smoke] JOB-ENV-INVALID -- EXTRA_APPS must match ^[A-Za-z0-9;_-]*\$ (the child splits it on ';'); no run attempted"
@@ -540,7 +576,17 @@ EOF_JOB_KEYS
             if [ -n "$MOVE_TARGET" ]; then CHILD_ENV+=("WINDOW_SMOKE_MOVE_TARGET=$MOVE_TARGET"); fi
             if [ -n "$APP" ]; then CHILD_ENV+=("WINDOW_SMOKE_APP=$APP"); fi
             if [ -n "$APP_ARGS" ]; then CHILD_ENV+=("WINDOW_SMOKE_APP_ARGS=$APP_ARGS"); fi
-            smoke_log "[smoke] run tag=$TAG batch=$BATCH advertised_scale=$ADVERTISED_SCALE move=$MOVE maximize=$MAXIMIZE tray=$TRAY tray_click=$TRAY_CLICK edge_profile=$EDGE_PROFILE move_keep=$MOVE_KEEP extra_apps=${EXTRA_APPS:-<none>} start=$(date -u +%Y-%m-%dT%H:%M:%SZ) work_area=$WORK_AREA"
+            # Lane smoke-clip-audio: empty / 0 / none are expressed by ABSENCE, like every other knob's
+            # default; the two FreeRDP tags are fixed strings, never taken from the job file.
+            if [ -n "$CLIPBOARD" ]; then CHILD_ENV+=("WINDOW_SMOKE_CLIPBOARD=$CLIPBOARD"); fi
+            if [ -n "$AUDIO" ]; then CHILD_ENV+=("WINDOW_SMOKE_AUDIO=$AUDIO"); fi
+            if [ "$CLIP_OFFER" = '1' ]; then CHILD_ENV+=('WINDOW_SMOKE_CLIP_OFFER=1'); fi
+            case "$CHANNEL_DEBUG" in
+            cliprdr) CHILD_ENV+=('WLOG_FILTER=com.freerdp.channels.cliprdr.client:DEBUG') ;;
+            rdpsnd) CHILD_ENV+=('WLOG_FILTER=com.freerdp.channels.rdpsnd.client:DEBUG') ;;
+            both) CHILD_ENV+=('WLOG_FILTER=com.freerdp.channels.cliprdr.client:DEBUG,com.freerdp.channels.rdpsnd.client:DEBUG') ;;
+            esac
+            smoke_log "[smoke] run tag=$TAG batch=$BATCH advertised_scale=$ADVERTISED_SCALE move=$MOVE maximize=$MAXIMIZE tray=$TRAY tray_click=$TRAY_CLICK edge_profile=$EDGE_PROFILE move_keep=$MOVE_KEEP extra_apps=${EXTRA_APPS:-<none>} start=$(date -u +%Y-%m-%dT%H:%M:%SZ) work_area=$WORK_AREA clipboard=${CLIPBOARD:-unset} audio=${AUDIO:-unset} clip_offer=$CLIP_OFFER channel_debug=$CHANNEL_DEBUG"
             smoke_log "[smoke] evidence log: $WS_LOG"
             # The launcher's stdout/stderr is piped into smoke.log so a human polling this wrapper
             # sees the build and the gate live -- hence PIPESTATUS rather than $?, which would be

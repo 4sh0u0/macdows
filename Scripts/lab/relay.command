@@ -127,14 +127,26 @@ trap 'exit 143' TERM
 # match one shape exactly; anything else (a /v:, /u:, /p:, /drive:, a path, a shell character)
 # refuses the whole job as JOB-ENV-INVALID before any connection. The shapes admit no space,
 # quote, glob or comma, so the validated value can be word-split into argv safely.
+# Lane smoke-clip-audio fold r1b (controller ruling 2026-11-30): one more shape, the literal
+# `-clipboard` (FreeRDP's "Disable clipboard redirection"), at most once, so a job whose host-side
+# script reads or writes the host clipboard can connect without this Mac's clipboard redirected.
+# Exact string match only -- no prefix, no variant; a value without it is judged as before.
 relay_extra_tokens_ok() { # <XFREERDP_EXTRA value>
     # The split happens with globbing off (and restored afterwards -- bash 3.2 has no
     # function-local `set -f`), so a value such as `/*` is judged as the literal text it is,
     # never as whatever the filesystem happens to expand it to (relay-extra gate r1 m-3).
-    local tok restore_glob=''
+    local tok restore_glob='' clipboard_off=0
     case $- in *f*) ;; *) restore_glob='set +f' ;; esac
     set -f
     for tok in $1; do
+        if [ "$tok" = '-clipboard' ]; then
+            clipboard_off=$((clipboard_off + 1))
+            if [ "$clipboard_off" -gt 1 ]; then
+                $restore_glob
+                return 1
+            fi
+            continue
+        fi
         if ! printf '%s' "$tok" | grep -qE '^/(scale:(100|140|180)|scale-desktop:(1[0-9][0-9]|[2-4][0-9][0-9]|500)|scale-device:(100|140|180)|dynamic-resolution)$'; then
             $restore_glob
             return 1
@@ -339,7 +351,7 @@ EOF_JOB_KEYS
             echo "[relay] JOB-ENV-INVALID -- job.env TIMEOUT is not a positive integer; no connection attempted"
             RELAY_RC=65
         elif ! relay_extra_tokens_ok "$XFREERDP_EXTRA"; then
-            echo "[relay] JOB-ENV-INVALID -- job.env XFREERDP_EXTRA carries a switch outside the allowlist (/scale:<100|140|180>, /scale-desktop:<100-500>, /scale-device:<100|140|180>, /dynamic-resolution); no connection attempted"
+            echo "[relay] JOB-ENV-INVALID -- job.env XFREERDP_EXTRA carries a switch outside the allowlist (/scale:<100|140|180>, /scale-desktop:<100-500>, /scale-device:<100|140|180>, /dynamic-resolution, -clipboard (at most once)); no connection attempted"
             RELAY_RC=65
         elif ! relay_resolve_client; then
             echo "[relay] CLIENT-INVALID -- ${CLIENT_REASON}; no connection attempted"
