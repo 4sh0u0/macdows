@@ -287,6 +287,18 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         settings.select(.keyboard)
     }
 
+    // MARK: - Acknowledgements
+
+    /// The Acknowledgements window, built on first use and then kept, like `settings`, so the
+    /// menu item brings the same window forward instead of opening a second one.
+    private(set) lazy var acknowledgements = AcknowledgementsWindowController()
+
+    /// Help ▸ Acknowledgements (`MainMenu.acknowledgementsAction`), which `bindShowHosts` binds
+    /// to this controller.
+    @objc func showAcknowledgements(_ sender: Any?) {
+        acknowledgements.show()
+    }
+
     @objc func removeHost(_ sender: Any?) {
         guard let record = selectedRecord, record.id != activeHostID, let window else { return }
         let alert = Self.makeRemoveAlert(for: record)

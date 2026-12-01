@@ -170,15 +170,24 @@ struct MainMenuTests {
         ])
     }
 
-    @Test("T-1: the Help menu (adr/0022 slice ②) -- three items, none wired yet")
+    @Test("T-1: the Help menu (adr/0022 slice ②) -- three items; only Acknowledgements is wired, without a key, and binding leaves the other two unwired")
     func helpMenu() throws {
-        let helpMenu = try #require(MainMenu.build().mainMenu.items[5].submenu)
+        let menus = MainMenu.build()
+        let helpMenu = try #require(menus.mainMenu.items[5].submenu)
         #expect(helpMenu.title == "Help")
         #expect(Self.rows(helpMenu) == [
             "Macdows Help|nil||0|nil-target",
             "Keyboard Shortcuts|nil||0|nil-target",
-            "Acknowledgements|nil||0|nil-target",
+            "Acknowledgements|showAcknowledgements:||0|nil-target",
         ])
+        #expect(MainMenu.acknowledgementsAction == NSSelectorFromString("showAcknowledgements:"))
+        let hosts = MainWindowControllerTests.controller(records: [])
+        #expect(MainMenu.bindShowHosts(in: menus.mainMenu, to: hosts))
+        #expect(helpMenu.items[2].target === hosts, "bound with Show Hosts")
+        #expect(helpMenu.items[0].action == nil && helpMenu.items[0].target == nil, "Macdows Help: still no action and no target")
+        #expect(helpMenu.items[1].action == nil && helpMenu.items[1].target == nil, "Keyboard Shortcuts: still no action and no target")
+        let wired = menus.mainMenu.items.compactMap(\.submenu).flatMap(\.items).filter { $0.action == MainMenu.acknowledgementsAction }
+        #expect(wired.count == 1, "one Acknowledgements item")
     }
 
     /// adr/0022 §4: every key equivalent slice ② adds is registered as remote or local, here, as a
@@ -332,10 +341,11 @@ struct MainMenuTests {
 
     // MARK: - UI-9: File ▸ Close Window
 
-    @Test("UI-9: closeKeyWindow: is implemented by the two Mac window controllers and by nothing a remote window's chain reaches")
+    @Test("UI-9: closeKeyWindow: is implemented by the three Mac window controllers and by nothing a remote window's chain reaches")
     func closeWindowImplementers() throws {
         #expect(MainWindowController.instancesRespond(to: MainMenu.closeWindowAction))
         #expect(SettingsWindowController.instancesRespond(to: MainMenu.closeWindowAction))
+        #expect(AcknowledgementsWindowController.instancesRespond(to: MainMenu.closeWindowAction))
         let others: [(String, Bool)] = [
             ("NSWindow", NSWindow.instancesRespond(to: MainMenu.closeWindowAction)),
             ("NSApplication", NSApplication.instancesRespond(to: MainMenu.closeWindowAction)),
@@ -394,12 +404,13 @@ struct MainMenuTests {
         #expect(settings.validateMenuItem(close) == true)
     }
 
-    @Test("UI-9: Close Window's selector is named once, in MainMenu, and both controllers call performClose on their own window")
+    @Test("UI-9: Close Window's selector is named once, in MainMenu, and each of the three controllers calls performClose on its own window")
     func closeWindowSourceShape() throws {
         let menu = mainMenuCodeOnly(try mainMenuSource("App/Macdows/MainMenu.swift"))
         #expect(mainMenuOccurrences(of: "\"closeKeyWindow:\"", in: menu) == 1)
         #expect(mainMenuOccurrences(of: "performClose", in: menu) == 0)
-        for file in ["App/UI/Main/MainWindowController.swift", "App/UI/Settings/SettingsWindowController.swift"] {
+        for file in ["App/UI/Main/MainWindowController.swift", "App/UI/Settings/SettingsWindowController.swift",
+                     "App/UI/Acknowledgements/AcknowledgementsWindowController.swift"] {
             let code = mainMenuCodeOnly(try mainMenuSource(file))
             #expect(mainMenuOccurrences(of: "@objc func closeKeyWindow(_ sender: Any?) { window?.performClose(sender) }", in: code) == 1, "\(file)")
             #expect(mainMenuOccurrences(of: "performClose", in: code) == 1, "\(file)")
