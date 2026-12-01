@@ -55,17 +55,20 @@
 # g_probe at its OWN context, and that leg 2 only starts when leg 1's own timer ended it cleanly.
 #
 # Two kinds of case, same split as Scripts/test-lab-boundary.sh's rail-probe section:
-#   * SOURCE PINS (S1-S8) run always and hold the structural claims -- ONE implementation
+#   * SOURCE PINS (S1-S9) run always and hold the structural claims -- ONE implementation
 #     (probe_settings_plan) feeds both the connect path and --print-plan, so a settings write that
 #     bypasses it is visible as a changed count of freerdp_settings_set_ call sites; and a second
 #     leg is the same lifecycle text run twice, never a second path; and every numeric knob in
 #     S7's scope parses through the one field grammar; and the second launch of a two-leg run
 #     happens in leg 1 only (S8). Tier 1 runs this suite
-#     (.github/workflows/tier1.yml, step "rail-probe plan source pins") and requires exactly eight
-#     `PASS  S<n>` lines and no FAIL.
+#     (.github/workflows/tier1.yml, step "rail-probe plan source pins") and requires each of
+#     S1-S9 once, exactly nine `PASS  S<n>` lines, and no FAIL.
+#     S9 (lane registered-tidy) pins that the two RAIL handshake wrappers forward to the saved
+#     default handlers; it reads a comment- and literal-free view of the source, not S3's fold.
+#     Tier 2's fixed count of PASS lines is 72, which is 9 + 63.
 #   * BINARY CASES run when Tools/rail-probe/build/rail-probe exists and is newer than its source;
 #     they need cmake and a FreeRDP prefix, which Tier 1 does not have (a missing binary is a NOTE,
-#     never a silent pass; Tier 1 accepts that NOTE and still requires the eight source pins). Tier 2
+#     never a silent pass; Tier 1 accepts that NOTE and still requires the nine source pins). Tier 2
 #     (.github/workflows/tier2.yml, step "rail-probe plan suite (source pins + binary cases)") does
 #     build the binary and requires all 63 to PASS with `not_run=0`. No case
 #     here can open a socket: every case that gets past parse_args' missing-argument check runs on
@@ -445,6 +448,263 @@ S8_PPBRANCH="$(fold_pos 'if (cfg->print_plan)')"
 S8_NAME="S8 second exec in leg 1 only"
 [ -z "$S8_WHY" ] || S8_NAME="S8${S8_WHY}"
 check "$S8_OK" "$S8_NAME" "one send point; leg 2 starts sent; no pair refusal; plan suffix only with --second-exec; leg 1 must outlast the delay" "$TEST_DIR/s8.txt"
+
+# S9 (lane registered-tidy). rail-probe's two RAIL handshake wrappers forward to the channel's own
+# default handlers, which are saved before the wrappers are installed. FreeRDP's rail channel plugin
+# wires rail_server_handshake / rail_server_handshake_ex into RailClientContext when it loads
+# (rail-probe.c's comment above probe_rail_server_handshake says so); the wrappers log and then call
+# the pointers saved in probeContext. If a wrapper stopped forwarding, or the save ran after the
+# install (the saved pointer would be the wrapper itself) or never ran, the default handler would no
+# longer run. The App side of the bridge has the same forward pinned in
+# App/MacdowsAppTests/BridgeExecWitnessPinTests.swift (theHandshakeWrappersForwardToTheDefaults);
+# this is the rail-probe half.
+#
+# It reads a CODE VIEW of rail-probe.c, not the S3 fold: comments are dropped and the contents of
+# string and character literals are emptied (the quotes stay), then each run of whitespace is
+# folded to one space, so a comment or a string that spells a call can neither hide a missing call
+# nor stand in for one.
+# Call shapes plus one closed count of whole-identifier mentions of four names. Four items (three
+# claims and the frozen text), all read in that view:
+#   save/install  the four statements `p->orig_ServerHandshake = rail->ServerHandshake;`, the Ex
+#                 twin, `rail->ServerHandshake = probe_rail_server_handshake;` and the Ex twin each
+#                 occur once, each save before its own install, inside probe_on_channel_connected;
+#                 the whole file has exactly four assignments to `orig_ServerHandshake(Ex)` or to a
+#                 `.ServerHandshake(Ex)` / `->ServerHandshake(Ex)` slot (a parenthesised left value
+#                 counts too), none of the four names has its address taken (a parenthesised operand
+#                 counts too), and each of the four names occurs as a whole identifier exactly as often
+#                 as today (orig_ServerHandshake and orig_ServerHandshakeEx 4 times each, the two slot
+#                 names 2 times each), so a further mention of one of the four names as an identifier
+#                 is red; a mention that is not an identifier in the view (a name built by macro
+#                 pasting, for instance) is not read.
+#   straight line from the RAIL branch's opening `if` to the end of each of the two installs (two
+#                 slices, so a save that sits after the first install is covered too), and from the
+#                 function's opening brace to that `if`, the text holds no control keyword (if, else,
+#                 for, while, do, switch, return, goto, break, continue), no `?` and no `#`, so the
+#                 saves and installs run whenever the branch is entered and the branch is entered
+#                 whenever the channel is the RAIL channel.
+#   forward       each wrapper is one frozen head, one `log_event(p, ...);` statement, and one frozen
+#                 tail `if (p->orig_X) return p->orig_X(context, <arg>); return CHANNEL_RC_OK; }`
+#                 ending the body, with exactly one `{` and one `}` in the body: the call is
+#                 conditional only on its own pointer being non-NULL, its return value is returned,
+#                 no other path leaves the function earlier. The middle part (the log_event statement)
+#                 holds no `orig_` text and no `=`, `++` or `--` other than inside `==`, `!=`, `<=` and
+#                 `>=`; this is a text check on those tokens, not a proof that the middle part cannot
+#                 call the other wrapper's pointer or re-point p (see below); and the tail is frozen
+#                 text that names only the wrapper's own pointer.
+#   Frozen text: the following are compared as literal text, so an equivalent rewrite of any of
+#                 them (an added `!= NULL`, braces around the if, a renamed parameter) turns S9 red
+#                 and has to be re-frozen on purpose (runs of whitespace are folded to one space, so
+#                 a line break equals a space but `if(` and `if (` differ, and swapping the two saves
+#                 with each other is not held):
+#                 each wrapper's head (signature and the `probeContext* p = ...;` line), its tail, the
+#                 four save and install statements, the signature of probe_on_channel_connected, the
+#                 name of the function that follows it, and the text of the RAIL branch's `if`.
+# What this cannot hold (registered, not chased): a write that does not name the slot (pointer
+# arithmetic from a neighbouring field, a memset over the context, an assignment of the whole
+# RailClientContext structure); in a wrapper's middle part, a shifted compound assignment (`<<=`,
+# `>>=`, whose `<=` / `>=` part is removed before the `=` count) and a call that writes through a
+# pointer, such as memcpy(&p, ...) (it holds no `=`); in the merge gate's probes both left S9 green; a
+# preprocessor macro that redefines log_event, CHANNEL_RC_OK or a name in the frozen text, or definitions inside the headers
+# rail-probe.c includes; a dead branch the control-keyword scan cannot see because it sits in a
+# function this pin does not read (for instance a subscription of probe_on_channel_connected that
+# never runs); a same-named definition from another translation unit; and the run-time effect itself,
+# which only a built binary against a server can show. Line continuations inside // comments and
+# raw strings are not modelled (rail-probe.c has no // comment today).
+s9_strip() {
+	LC_ALL=C awk '
+	BEGIN { st = 0; dq = "[\"\\\\]"; sq = "[\047\\\\]" }
+	{
+		rest = $0; out = ""
+		while (rest != "") {
+			if (st == 0) {
+				m = match(rest, /["\047\/]/)
+				if (m == 0) { out = out rest; rest = ""; continue }
+				out = out substr(rest, 1, m - 1)
+				c = substr(rest, m, 1); d = substr(rest, m + 1, 1)
+				if (c == "/" && d == "*") { st = 1; out = out " "; rest = substr(rest, m + 2) }
+				else if (c == "/" && d == "/") { out = out " "; rest = "" }
+				else if (c == "/") { out = out c; rest = substr(rest, m + 1) }
+				else { st = (c == "\"") ? 2 : 3; out = out c; rest = substr(rest, m + 1) }
+			} else if (st == 1) {
+				j = index(rest, "*/")
+				if (j == 0) { rest = "" } else { st = 0; rest = substr(rest, j + 2) }
+			} else {
+				m = match(rest, (st == 2) ? dq : sq)
+				if (m == 0) { rest = ""; continue }
+				c = substr(rest, m, 1)
+				if (c == "\\") { rest = substr(rest, m + 2) }
+				else { st = 0; out = out c; rest = substr(rest, m + 1) }
+			}
+		}
+		if (st == 2 || st == 3) { st = 0 }
+		print out
+	}' "$1"
+}
+s9_fold() { tr -s '[:space:]' ' ' | sed -e 's/^ //' -e 's/ $//'; }
+S9_VIEW="$TEST_DIR/s9-view.txt"
+s9_strip "$SRC" >"$TEST_DIR/s9-code.txt"
+s9_fold <"$TEST_DIR/s9-code.txt" >"$S9_VIEW"
+s9_pos() { NEEDLE="$1" awk -F '\n' '{ n = index($0, ENVIRON["NEEDLE"]) } END { print n + 0 }' "$S9_VIEW"; }
+s9_cnt() { file_cnt "$1" "$S9_VIEW"; }
+# s9_between FROM TO INCLUDE: the view text after the first FROM up to the first TO after it
+# (TO's own text included when INCLUDE is 1); empty when either is missing.
+s9_between() {
+	FROM="$1" TO="$2" INC="$3" awk -F '\n' '{
+		s = $0; f = ENVIRON["FROM"]; t = ENVIRON["TO"]
+		i = index(s, f); if (i == 0) exit
+		s = substr(s, i + length(f)); j = index(s, t); if (j == 0) exit
+		printf "%s", substr(s, 1, j - 1 + (ENVIRON["INC"] == "1" ? length(t) : 0)) }' "$S9_VIEW"
+}
+s9_body() {
+	START="$1" END="$2" awk -F '\n' '{
+		i = index($0, ENVIRON["START"]); if (i == 0) exit
+		s = substr($0, i); e = ENVIRON["END"]; j = index(s, e); if (j == 0) exit
+		printf "%s", substr(s, 1, j + length(e) - 1) }' "$S9_VIEW" >"$3"
+}
+# s9_wrapper BODYFILE PREFIX TAIL -> "prefix=B tail=B semis=N head=B end=B open=N close=N origs=N asg=N"
+# for a body that is PREFIX, one middle part, TAIL; origs counts `orig_` in the middle part, asg counts
+# assignments (`=` that is not part of `==`, `!=`, `<=`, `>=`), `++` and `--` there.
+s9_wrapper() {
+	PREFIX="$2" TAIL="$3" awk -F '\n' '{
+		b = $0; p = ENVIRON["PREFIX"]; t = ENVIRON["TAIL"]
+		okp = (index(b, p) == 1)
+		okt = (length(b) >= length(t) && substr(b, length(b) - length(t) + 1) == t)
+		mid = ""
+		if (okp && okt && length(b) >= length(p) + length(t)) mid = substr(b, length(p) + 1, length(b) - length(p) - length(t))
+		x = mid; semis = gsub(/;/, ";", x)
+		x = mid; origs = gsub(/orig_/, "", x)
+		x = mid; gsub(/[=!<>]=/, "", x); asg = gsub(/=|[+][+]|--/, "", x)
+		y = b; nopen = gsub(/[{]/, "{", y)
+		z = b; nclose = gsub(/[}]/, "}", z)
+		printf "prefix=%d tail=%d semis=%d head=%d end=%d open=%d close=%d origs=%d asg=%d", okp, okt, semis, (index(mid, "log_event(p, ") == 1), (length(mid) >= 2 && substr(mid, length(mid) - 1) == "; "), nopen, nclose, origs, asg }' "$1"
+}
+S9_OK=0
+S9_WHY=""
+: >"$TEST_DIR/s9.txt"
+# Scanner self-check: fixed inputs, so a scanner that quietly widens or narrows the view is red here.
+S9_SC=0
+# s9_expect EXPECTED: the code view of the fixture just written to s9-fixture.c must equal EXPECTED.
+# (Fixtures are written by top-level here-documents, not inside $(...): bash 3.2 mis-parses quote
+# characters inside a here-document that sits in a command substitution.)
+s9_expect() {
+	s9_strip "$TEST_DIR/s9-fixture.c" >"$TEST_DIR/s9-fixture.out"
+	[ "$(s9_fold <"$TEST_DIR/s9-fixture.out")" = "$1" ] || S9_SC=1
+}
+cat >"$TEST_DIR/s9-fixture.c" <<'EOF'
+a = "/*"; b; c = "*/";
+EOF
+s9_expect 'a = ""; b; c = "";'
+cat >"$TEST_DIR/s9-fixture.c" <<'EOF'
+a; // /* b
+c; // */ d
+e;
+EOF
+s9_expect 'a; c; e;'
+cat >"$TEST_DIR/s9-fixture.c" <<'EOF'
+a; /* x
+y */ b; // c
+d;
+EOF
+s9_expect 'a; b; d;'
+cat >"$TEST_DIR/s9-fixture.c" <<'EOF'
+c = '"'; d = "x"; /* gone */ e;
+EOF
+s9_expect "c = ''; d = \"\"; e;"
+cat >"$TEST_DIR/s9-fixture.c" <<'EOF'
+c = '\''; d = "/*"; x; e = "*/";
+EOF
+s9_expect "c = ''; d = \"\"; x; e = \"\";"
+cat >"$TEST_DIR/s9-fixture.c" <<'EOF'
+s = "a\"b/*"; t;
+EOF
+s9_expect 's = ""; t;'
+cat >"$TEST_DIR/s9-fixture.c" <<'EOF'
+a; /* never closed b; c;
+EOF
+s9_expect 'a;'
+cat >"$TEST_DIR/s9-fixture.c" <<'EOF'
+/* p->orig_ServerHandshake(context, handshake); */ x = "p->orig_ServerHandshake(";
+EOF
+s9_expect 'x = "";'
+printf 'scanner self-check failures: %s (expected 0)\n' "$S9_SC" >>"$TEST_DIR/s9.txt"
+[ "$S9_SC" -eq 0 ] || { S9_OK=1; S9_WHY="$S9_WHY scanner"; }
+S9_NONASCII="$(LC_ALL=C tr -d '\000-\177' <"$S9_VIEW" | wc -c | tr -d ' ')"
+printf 'non-ASCII bytes in the code view: %s (expected 0)\n' "$S9_NONASCII" >>"$TEST_DIR/s9.txt"
+[ "$S9_NONASCII" -eq 0 ] || { S9_OK=1; S9_WHY="$S9_WHY view"; }
+
+S9_SAVE1='p->orig_ServerHandshake = rail->ServerHandshake;'
+S9_SAVE2='p->orig_ServerHandshakeEx = rail->ServerHandshakeEx;'
+S9_INST1='rail->ServerHandshake = probe_rail_server_handshake;'
+S9_INST2='rail->ServerHandshakeEx = probe_rail_server_handshake_ex;'
+S9_N1="$(s9_cnt "$S9_SAVE1")"
+S9_N2="$(s9_cnt "$S9_SAVE2")"
+S9_N3="$(s9_cnt "$S9_INST1")"
+S9_N4="$(s9_cnt "$S9_INST2")"
+# Both patterns allow parentheses and whitespace between the operator and the name, so a
+# parenthesised left value (`*&(rail->ServerHandshake) = x`) is read like a plain one.
+S9_WRITES="$({ grep -oE '(orig_ServerHandshake(Ex)?|[.>]ServerHandshake(Ex)?)[[:space:])]*=[^=]' "$S9_VIEW" || true; } | wc -l | tr -d ' ')"
+S9_ADDR="$({ grep -oE '(^|[^&])&[[:space:](]*[A-Za-z_][A-Za-z0-9_]*[[:space:])]*(->|[.])(orig_)?ServerHandshake' "$S9_VIEW" || true; } | wc -l | tr -d ' ')"
+# Closed set: each of the four names, as a whole identifier in the code view, occurs exactly as often as
+# in today's source (declaration, null test, call and save for each orig_ field; save and install for
+# each slot), so any further mention of one of them, in whatever spelling, is red.
+s9_tok() { { grep -oE '[A-Za-z0-9_]+' "$S9_VIEW" || true; } | { grep -cx -- "$1" || true; }; }
+S9_T1="$(s9_tok orig_ServerHandshake)"
+S9_T2="$(s9_tok orig_ServerHandshakeEx)"
+S9_T3="$(s9_tok ServerHandshake)"
+S9_T4="$(s9_tok ServerHandshakeEx)"
+S9_FN='static void probe_on_channel_connected(void* context, const ChannelConnectedEventArgs* e) {'
+S9_NEXTFN='static void probe_on_channel_disconnected('
+S9_BRANCH='if (strcmp(e->name, RAIL_SVC_CHANNEL_NAME) == 0) {'
+S9_PFN="$(s9_pos "$S9_FN")"
+S9_PBR="$(s9_pos "$S9_BRANCH")"
+S9_PS1="$(s9_pos "$S9_SAVE1")"
+S9_PS2="$(s9_pos "$S9_SAVE2")"
+S9_PI1="$(s9_pos "$S9_INST1")"
+S9_PI2="$(s9_pos "$S9_INST2")"
+S9_PNX="$(s9_pos "$S9_NEXTFN")"
+S9_FNN="$(s9_cnt "$S9_FN")"
+s9_between "$S9_FN" "$S9_NEXTFN" 0 >"$TEST_DIR/s9-fn.txt"
+S9_BRN="$(file_cnt "$S9_BRANCH" "$TEST_DIR/s9-fn.txt")"
+{ [ "$S9_N1" -eq 1 ] && [ "$S9_N2" -eq 1 ] && [ "$S9_N3" -eq 1 ] && [ "$S9_N4" -eq 1 ] && [ "$S9_WRITES" -eq 4 ] && [ "$S9_ADDR" -eq 0 ] && [ "$S9_T1" -eq 4 ] && [ "$S9_T2" -eq 4 ] && [ "$S9_T3" -eq 2 ] && [ "$S9_T4" -eq 2 ]; } || { S9_OK=1; S9_WHY="$S9_WHY shapes"; }
+{ [ "$S9_FNN" -eq 1 ] && [ "$S9_BRN" -eq 1 ] && [ "$S9_PFN" -gt 0 ] && [ "$S9_PFN" -lt "$S9_PBR" ] && [ "$S9_PBR" -lt "$S9_PS1" ] && [ "$S9_PS1" -lt "$S9_PI1" ] && [ "$S9_PS2" -lt "$S9_PI2" ] && [ "$S9_PI1" -lt "$S9_PNX" ] && [ "$S9_PI2" -lt "$S9_PNX" ] && [ "$S9_PS2" -gt "$S9_PBR" ]; } || { S9_OK=1; S9_WHY="$S9_WHY order"; }
+S9_CTRL='(^|[^A-Za-z0-9_])(if|else|for|while|do|switch|return|goto|break|continue)([^A-Za-z0-9_]|$)|[?#]'
+s9_between "$S9_FN" "$S9_BRANCH" 0 >"$TEST_DIR/s9-prelude.txt"
+s9_between "$S9_BRANCH" "$S9_INST1" 1 >"$TEST_DIR/s9-branch1.txt"
+s9_between "$S9_BRANCH" "$S9_INST2" 1 >"$TEST_DIR/s9-branch.txt"
+S9_CTRL_PRE="$({ grep -oE "$S9_CTRL" "$TEST_DIR/s9-prelude.txt" || true; } | wc -l | tr -d ' ')"
+S9_CTRL_BR="$({ grep -oE "$S9_CTRL" "$TEST_DIR/s9-branch.txt" || true; } | wc -l | tr -d ' ')"
+S9_CTRL_BR1="$({ grep -oE "$S9_CTRL" "$TEST_DIR/s9-branch1.txt" || true; } | wc -l | tr -d ' ')"
+S9_LEN_PRE="$(wc -c <"$TEST_DIR/s9-prelude.txt" | tr -d ' ')"
+S9_LEN_BR="$(wc -c <"$TEST_DIR/s9-branch.txt" | tr -d ' ')"
+S9_LEN_BR1="$(wc -c <"$TEST_DIR/s9-branch1.txt" | tr -d ' ')"
+{ [ "$S9_LEN_PRE" -gt 0 ] && [ "$S9_LEN_BR" -gt 0 ] && [ "$S9_LEN_BR1" -gt 0 ] && [ "$S9_CTRL_PRE" -eq 0 ] && [ "$S9_CTRL_BR" -eq 0 ] && [ "$S9_CTRL_BR1" -eq 0 ]; } || { S9_OK=1; S9_WHY="$S9_WHY straight-line"; }
+
+S9_HEAD='probeContext* p = (probeContext*)context->custom; '
+S9_SIG1='static UINT probe_rail_server_handshake(RailClientContext* context, const RAIL_HANDSHAKE_ORDER* handshake) { '
+S9_SIG2='static UINT probe_rail_server_handshake_ex(RailClientContext* context, const RAIL_HANDSHAKE_EX_ORDER* handshakeEx) { '
+S9_TAIL1='if (p->orig_ServerHandshake) return p->orig_ServerHandshake(context, handshake); return CHANNEL_RC_OK; }'
+S9_TAIL2='if (p->orig_ServerHandshakeEx) return p->orig_ServerHandshakeEx(context, handshakeEx); return CHANNEL_RC_OK; }'
+S9_DEF1="$(s9_cnt 'static UINT probe_rail_server_handshake(')"
+S9_DEF2="$(s9_cnt 'static UINT probe_rail_server_handshake_ex(')"
+s9_body 'static UINT probe_rail_server_handshake(' 'return CHANNEL_RC_OK; }' "$TEST_DIR/s9-w1.txt"
+s9_body 'static UINT probe_rail_server_handshake_ex(' 'return CHANNEL_RC_OK; }' "$TEST_DIR/s9-w2.txt"
+S9_W1="$(s9_wrapper "$TEST_DIR/s9-w1.txt" "$S9_SIG1$S9_HEAD" "$S9_TAIL1")"
+S9_W2="$(s9_wrapper "$TEST_DIR/s9-w2.txt" "$S9_SIG2$S9_HEAD" "$S9_TAIL2")"
+S9_W_WANT='prefix=1 tail=1 semis=1 head=1 end=1 open=1 close=1 origs=0 asg=0'
+{ [ "$S9_DEF1" -eq 1 ] && [ "$S9_W1" = "$S9_W_WANT" ]; } || { S9_OK=1; S9_WHY="$S9_WHY forward1"; }
+{ [ "$S9_DEF2" -eq 1 ] && [ "$S9_W2" = "$S9_W_WANT" ]; } || { S9_OK=1; S9_WHY="$S9_WHY forward2"; }
+{
+	printf 'shapes save1 %s, save2 %s, install1 %s, install2 %s (expected 1 each); writes to the saved fields and slots %s (expected 4); address-of %s (expected 0)\n' "$S9_N1" "$S9_N2" "$S9_N3" "$S9_N4" "$S9_WRITES" "$S9_ADDR"
+		printf 'identifier mentions orig_ServerHandshake %s, orig_ServerHandshakeEx %s (expected 4 each), ServerHandshake %s, ServerHandshakeEx %s (expected 2 each)\n' "$S9_T1" "$S9_T2" "$S9_T3" "$S9_T4"
+	printf 'order connected callback %s (count %s), RAIL branch %s (count %s in the callback) < save1 %s < install1 %s; save2 %s < install2 %s; both before the disconnect callback %s; save2 after the branch opens\n' "$S9_PFN" "$S9_FNN" "$S9_PBR" "$S9_BRN" "$S9_PS1" "$S9_PI1" "$S9_PS2" "$S9_PI2" "$S9_PNX"
+	printf 'straight-line control tokens before the branch %s, from the branch to the plain install %s and to the Ex install %s (expected 0 each; text lengths %s / %s / %s)\n' "$S9_CTRL_PRE" "$S9_CTRL_BR1" "$S9_CTRL_BR" "$S9_LEN_PRE" "$S9_LEN_BR1" "$S9_LEN_BR"
+	printf 'forward1 definitions %s (expected 1): %s\n' "$S9_DEF1" "$S9_W1"
+	printf 'forward2 definitions %s (expected 1): %s\n' "$S9_DEF2" "$S9_W2"
+	printf '(wanted per wrapper: %s)\n' "$S9_W_WANT"
+} >>"$TEST_DIR/s9.txt"
+S9_NAME="S9 handshake forwarding"
+[ -z "$S9_WHY" ] || S9_NAME="S9${S9_WHY}"
+check "$S9_OK" "$S9_NAME" "both handshake wrappers forward to the saved defaults; saved before installed, on a straight line" "$TEST_DIR/s9.txt"
 
 echo "== binary cases =="
 if [ ! -x "$BIN" ]; then

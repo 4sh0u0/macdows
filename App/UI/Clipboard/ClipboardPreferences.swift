@@ -57,8 +57,10 @@ final class ClipboardPreferences: ObservableObject {
     }
 
     /// The bridge value with the same number. The App never hands a session `.unmanaged`: that
-    /// value is the bridge's default for the harnesses, which never set it -- so a mode that
-    /// maps to it, or to no bridge value at all, is handed over as `.off`.
+    /// value is the bridge's default, so a mode that maps to it, or to no bridge value at all, is
+    /// handed over as `.off`. The tools under `Tools/` leave the default in place; only
+    /// window-smoke can change it, and only when its `WINDOW_SMOKE_CLIPBOARD` knob is set (see
+    /// `Tools/window-smoke/LabChannelKnobs.swift`).
     nonisolated static func sessionMode(for mode: ClipboardMode) -> CRClipboardMode {
         guard let bridge = CRClipboardMode(rawValue: mode.rawValue), bridge != .unmanaged else { return .off }
         return bridge

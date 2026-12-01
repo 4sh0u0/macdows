@@ -179,6 +179,53 @@ function New-LoopArgumentList {
     )
 }
 
+function Read-LoopOutLines {
+    <#
+      The COMPLETE lines the sampler has written to its samples file so far, read without getting
+      in the writer's way. Nothing is emitted (so a caller that assigns gets $null) when the file
+      cannot be read yet (absent, or refused) or holds no complete line: that is not an answer,
+      and the caller polls again. Callers wrap the call in @() when they count the lines.
+
+      Why not File.ReadAllLines: the sampler keeps the file open for writing through a
+      StreamWriter, which the .NET Framework source opens with FileAccess.Write and FileShare.Read
+      (referencesource streamwriter.cs, its private CreateFile helper). File.ReadAllLines (file.cs,
+      InternalReadAllLines) builds a StreamReader from the path, and that opens the file with
+      FileShare.Read as well (streamreader.cs), which does not admit the writer's write access;
+      the Win32 CreateFileW documentation says that an open without FILE_SHARE_WRITE fails while
+      the file is open for write. That refusal was read from source and the documentation, not
+      measured on a host. This reader asks for read access only and admits both readers and
+      writers (FileShare.ReadWrite), and closes at once. It wraps the stream it opened itself: handing
+      the path to a StreamReader would open the file a second time with FileShare.Read.
+
+      Only the wait loop in this script reads the samples file this way. window-loop-collect.ps1
+      reads the same file with its own File.ReadAllLines and is not changed here.
+
+      Only lines that end in a line feed are returned. A trailing fragment with no terminator may
+      be a line the sampler is still writing, so it is dropped rather than judged. The text is
+      read as UTF-8, which is what the sampler writes.
+    #>
+    [CmdletBinding()]
+    param([string] $Path)
+    $stream = $null
+    $reader = $null
+    $text = $null
+    try {
+        $stream = New-Object System.IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+        $reader = New-Object System.IO.StreamReader($stream, (New-Object System.Text.UTF8Encoding($false)))
+        $text = $reader.ReadToEnd()
+    } catch {
+        return
+    } finally {
+        if ($null -ne $reader) { $reader.Dispose() }
+        elseif ($null -ne $stream) { $stream.Dispose() }
+    }
+    $cut = $text.LastIndexOf("`n")
+    if ($cut -lt 0) { return }
+    $complete = $text.Substring(0, $cut)
+    if ($complete.EndsWith("`r")) { $complete = $complete.Substring(0, $complete.Length - 1) }
+    return ($complete -split "`r?`n")
+}
+
 function Test-LoopHeadPresent {
     <#
       Whether the sampler has written its own first line yet: does any line START with the
@@ -304,9 +351,8 @@ function Invoke-WindowLoopStart {
     $headDeadline = (Get-Date).AddMilliseconds($script:LoopStartHeadWaitMs)
     while ($true) {
         if ([IO.File]::Exists($loopOutPath)) {
-            $started = $null
-            # A read that races the sampler's own writer is simply not an answer yet.
-            try { $started = @([IO.File]::ReadAllLines($loopOutPath)) } catch { $started = $null }
+            # A read that does not succeed is simply not an answer yet.
+            $started = Read-LoopOutLines -Path $loopOutPath
             if (Test-LoopHeadPresent -Lines $started) { $headSeen = $true; break }
         }
         if ((Get-Date) -ge $headDeadline) { break }

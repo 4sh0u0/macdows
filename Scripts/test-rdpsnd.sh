@@ -32,6 +32,11 @@
 #
 # Usage: Scripts/test-rdpsnd.sh
 #   CRDP_FREERDP_PREFIX=<prefix>   check that prefix instead of .build/freerdp/current/prefix
+#        Scripts/test-rdpsnd.sh --check-audio-json-reader   (no build, no system query: feeds the
+#            JSON reader the built-in samples; exit 0 all matched, 2 not; prints a line per sample)
+#        Scripts/test-rdpsnd.sh --classify-audio-json <file>   (no build: prints the reader's
+#            one-line answer for a saved system_profiler -json file; the exit status is 0 whatever
+#            the answer is, so only the printed line carries it)
 # The binary is built under .build/rdpsnd-check/<key>/ (untracked), keyed like
 # Scripts/test-cliprdr.sh. Configure and build output goes to stderr; stdout is the binary's case
 # lines, ending in one verdict line "rdpsnd-check: PASS|FAIL|ERROR ...".
@@ -52,15 +57,17 @@
 # at most MAX_SKIPS_WITHOUT_DEVICE (the two AVFoundation cases) without one, exactly 1 under the
 # test switch (whose verdict line carries its NOT A REAL RESULT marker; such a run exits 3, never
 # 0, and is never a result). Without the switch the script also asks the system, on its own and
-# through system_profiler, whether a default output device exists, and compares: the tool's line
-# and the system's answer must agree, else the run cannot judge (the tool's probe is never taken on
-# its own word). system_profiler SPAudioDataType plays nothing and changes no setting.
+# through system_profiler -json, whether a default output device exists, and compares: the tool's
+# line and the system's answer must agree, else the run cannot judge (the tool's probe is never
+# taken on its own word). system_profiler -json SPAudioDataType plays nothing and changes no
+# setting; its answer is read by classify_audio_json below.
 set -euo pipefail
 EXPECTED_CASES=14
 EXPECTED_SELF_CHECKS=8
 MAX_SKIPS_WITHOUT_DEVICE=2
 SELF_OK_PATTERN='^self-check [0-9][0-9]*: .* -> ok$'
 SYSTEM_PROFILER_SECONDS=20
+EXPECTED_AUDIO_JSON_CASES=14
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=Scripts/lib.sh
 source "$SCRIPT_DIR/lib.sh"
@@ -71,35 +78,175 @@ cannot_judge() {
 	exit 2
 }
 
+# Reads the JSON that `system_profiler -json SPAudioDataType` printed (file in $1) and prints one
+# line: "present" (some audio device is flagged as the default output device), "absent" (the data
+# type is there and no device is), or "unknown: <reason>" (not JSON, an unreadable file, or a shape
+# this reader does not know; nothing is guessed). The keys read are the identifiers of the JSON
+# form (SPAudioDataType, _items, coreaudio_default_audio_output_device, value spaudio_yes), not the
+# display labels of the text form; they were read on one machine, and no system in another language
+# was tried. An empty SPAudioDataType array, or a section whose _items is an empty array, is
+# "absent". A section with no _items key at all is "unknown" (the structure is not recognised), and
+# so is an answer that lists devices of which none carries a coreaudio_default_audio_* key (counted
+# over all sections). The sections and their entries are read in order: the first entry flagged
+# as the default output device gives "present", unless a section or an entry before it has a
+# shape this reader does not know, which gives "unknown" first. No output of a machine
+# without audio devices has been seen, so the "absent" shapes are inferred, not observed. The JSON
+# is parsed with the system's /usr/bin/python3 (-I, standard library only).
+read -r -d '' AUDIO_JSON_PY <<'PY' || true
+import json, sys
+def verdict(path):
+    try:
+        with open(path, "rb") as f:
+            data = json.loads(f.read().decode("utf-8"))
+    except (OSError, ValueError) as e:
+        return "unknown: not readable as JSON (" + type(e).__name__ + ")"
+    if not isinstance(data, dict) or not isinstance(data.get("SPAudioDataType"), list):
+        return "unknown: no SPAudioDataType array"
+    default_key_seen = False
+    devices = 0
+    for section in data["SPAudioDataType"]:
+        if not isinstance(section, dict):
+            return "unknown: an SPAudioDataType entry is not an object"
+        if "_items" not in section:
+            return "unknown: a section has no _items"
+        items = section["_items"]
+        if not isinstance(items, list):
+            return "unknown: _items is not an array"
+        for item in items:
+            if not isinstance(item, dict):
+                return "unknown: a device entry is not an object"
+            devices += 1
+            for key in item:
+                if key.startswith("coreaudio_default_audio_"):
+                    default_key_seen = True
+            value = item.get("coreaudio_default_audio_output_device")
+            if value is not None and not isinstance(value, str):
+                return "unknown: the default-output flag is not a string"
+            if value == "spaudio_yes":
+                return "present"
+    if devices > 0 and not default_key_seen:
+        return "unknown: devices without any coreaudio_default_audio_* key"
+    return "absent"
+print(verdict(sys.argv[1]))
+PY
+classify_audio_json() {
+	local py=/usr/bin/python3 got
+	[ -x "$py" ] || { echo "unknown: no $py to read the JSON"; return 0; }
+	if got="$("$py" -I -c "$AUDIO_JSON_PY" "$1" 2>/dev/null)"; then :; else
+		echo "unknown: the JSON reader failed"
+		return 0
+	fi
+	case "$got" in
+	present | absent | "unknown: "*) echo "$got" ;;
+	*) echo "unknown: the JSON reader printed an unexpected answer" ;;
+	esac
+}
+
+# Built-in samples for classify_audio_json, made up for this check (none is a real system_profiler
+# output; device names are invented). Each sample is written to a temporary file, read by the
+# reader and compared with the expected answer: a literal word, or a pattern for "unknown: <reason>".
+# A reader that always answered one way fails at least one sample. The samples also cover a second
+# section that holds the default output device, and a file that makes the interpreter itself exit
+# non-zero. They do not reach the wrapper's branch for an answer outside the three forms, and nothing
+# here guards against an edit of this self-check itself (for example a deleted sample together with
+# a changed EXPECTED_AUDIO_JSON_CASES). Prints a line per sample and a summary line on stdout;
+# returns 0 only if every sample matched and exactly EXPECTED_AUDIO_JSON_CASES of them ran.
+AJ_DIR=""
+AJ_RAN=0
+AJ_BAD=0
+audio_json_expect() { # <name> <expected answer or pattern> <JSON text>
+	local name="$1" want="$2" got
+	printf '%s' "$3" >"$AJ_DIR/$name.json"
+	got="$(classify_audio_json "$AJ_DIR/$name.json")"
+	AJ_RAN=$((AJ_RAN + 1))
+	# shellcheck disable=SC2053 # the expected answer is meant as a pattern
+	if [[ "$got" == $want ]]; then
+		echo "audio-json sample $name: $got -> ok"
+	else
+		echo "audio-json sample $name: got '$got', expected '$want' -> MISMATCH"
+		AJ_BAD=$((AJ_BAD + 1))
+	fi
+}
+check_audio_json_reader() {
+	AJ_RAN=0
+	AJ_BAD=0
+	AJ_DIR="$(mktemp -d "${TMPDIR:-/tmp}/rdpsnd-audio-json.XXXXXX")" || {
+		echo "rdpsnd-check: audio-json reader self-check: could not make a temporary directory"
+		return 1
+	}
+	audio_json_expect default-output present '{"SPAudioDataType":[{"_name":"coreaudio_device","_items":[{"_name":"Sample Mic","coreaudio_default_audio_input_device":"spaudio_yes"},{"_name":"Sample Speakers","coreaudio_default_audio_output_device":"spaudio_yes","coreaudio_default_audio_system_device":"spaudio_yes"}]}]}'
+	audio_json_expect no-default-output absent '{"SPAudioDataType":[{"_name":"coreaudio_device","_items":[{"_name":"Sample Mic","coreaudio_default_audio_input_device":"spaudio_yes"},{"_name":"Sample Speakers","coreaudio_default_audio_output_device":"spaudio_no"}]}]}'
+	audio_json_expect empty-array absent '{"SPAudioDataType":[]}'
+	audio_json_expect empty-items absent '{"SPAudioDataType":[{"_name":"coreaudio_device","_items":[]}]}'
+	audio_json_expect no-items-key 'unknown: a section has no _items' '{"SPAudioDataType":[{"_name":"coreaudio_device"}]}'
+	audio_json_expect items-key-renamed 'unknown: a section has no _items' '{"SPAudioDataType":[{"_name":"coreaudio_device","_elements":[{"_name":"Sample Speakers","coreaudio_default_audio_output_device":"spaudio_yes"}]}]}'
+	audio_json_expect device-keys-renamed 'unknown: devices without any coreaudio_default_audio_* key' '{"SPAudioDataType":[{"_name":"coreaudio_device","_items":[{"_name":"Sample Speakers","audio_default_out":"spaudio_yes"}]}]}'
+	audio_json_expect type-key-renamed 'unknown: no SPAudioDataType array' '{"SPAudioType":[{"_name":"coreaudio_device","_items":[]}]}'
+	audio_json_expect items-not-array 'unknown: _items is not an array' '{"SPAudioDataType":[{"_name":"coreaudio_device","_items":{"_name":"Sample Speakers"}}]}'
+	audio_json_expect flag-not-string 'unknown: the default-output flag is not a string' '{"SPAudioDataType":[{"_name":"coreaudio_device","_items":[{"_name":"Sample Speakers","coreaudio_default_audio_output_device":true}]}]}'
+	audio_json_expect second-section-default present '{"SPAudioDataType":[{"_name":"coreaudio_device","_items":[{"_name":"Sample Mic","coreaudio_default_audio_input_device":"spaudio_yes"}]},{"_name":"coreaudio_device","_items":[{"_name":"Sample Speakers","coreaudio_default_audio_output_device":"spaudio_yes"}]}]}'
+	audio_json_expect not-json 'unknown: not readable as JSON*' 'this is not JSON'
+	audio_json_expect empty-file 'unknown: not readable as JSON*' ''
+	# 100000 nested arrays: the JSON module raises RecursionError, which the reader does not catch, so
+	# the interpreter exits non-zero (measured on /usr/bin/python3 where this was written).
+	audio_json_expect interpreter-fails 'unknown: the JSON reader failed' "$(printf '%100000s' '' | tr ' ' '[')"
+	rm -rf "${AJ_DIR:?}"
+	if [ "$AJ_RAN" != "$EXPECTED_AUDIO_JSON_CASES" ]; then
+		echo "rdpsnd-check: audio-json reader self-check: $AJ_RAN sample(s) ran, expected $EXPECTED_AUDIO_JSON_CASES"
+		return 1
+	fi
+	if [ "$AJ_BAD" != "0" ]; then
+		echo "rdpsnd-check: audio-json reader self-check: $AJ_BAD of $AJ_RAN sample(s) did not match"
+		return 1
+	fi
+	echo "rdpsnd-check: audio-json reader self-check ok ${AJ_RAN}/${EXPECTED_AUDIO_JSON_CASES}"
+}
+
 # Asks the system, independently of the tool, whether a default output device exists: sets
 # SYS_DEVICE to "present" or "absent", or cannot judge. The query is bounded (it is killed after
 # SYSTEM_PROFILER_SECONDS) and neither a failure nor an unreadable answer falls back to the tool.
 SYS_DEVICE=""
 ask_system_default_output() {
-	local sp=/usr/sbin/system_profiler out="$1" pid ticks=0 sprc
+	local sp=/usr/sbin/system_profiler out="$1" pid ticks=0 sprc answer
 	[ -x "$sp" ] || cannot_judge "no $sp to confirm the default output device independently"
+	# The reader is checked on the built-in samples before its answer is trusted (output to stderr,
+	# so stdout still ends with the tool's verdict line).
+	check_audio_json_reader >&2 || cannot_judge "the audio JSON reader failed its built-in samples (--check-audio-json-reader shows which); the default output device could not be confirmed independently"
 	rm -f "$out"
-	"$sp" SPAudioDataType >"$out" 2>/dev/null &
+	"$sp" -json SPAudioDataType >"$out" 2>/dev/null &
 	pid=$!
 	while kill -0 "$pid" 2>/dev/null; do
 		if [ "$ticks" -ge $((SYSTEM_PROFILER_SECONDS * 5)) ]; then
 			kill -9 "$pid" 2>/dev/null || true
 			wait "$pid" 2>/dev/null || true
-			cannot_judge "system_profiler SPAudioDataType did not finish within ${SYSTEM_PROFILER_SECONDS} s; the default output device could not be confirmed independently"
+			cannot_judge "system_profiler -json SPAudioDataType did not finish within ${SYSTEM_PROFILER_SECONDS} s; the default output device could not be confirmed independently"
 		fi
 		sleep 0.2
 		ticks=$((ticks + 1))
 	done
 	if wait "$pid"; then sprc=0; else sprc=$?; fi
-	[ "$sprc" = "0" ] || cannot_judge "system_profiler SPAudioDataType exited $sprc; the default output device could not be confirmed independently"
-	if grep -qE '^[[:space:]]*Default Output Device: Yes[[:space:]]*$' "$out"; then
-		SYS_DEVICE=present
-	elif grep -qx 'Audio:' "$out"; then
-		SYS_DEVICE=absent
-	else
-		cannot_judge "system_profiler SPAudioDataType printed neither a default output device nor an Audio section; the default output device could not be confirmed independently"
-	fi
+	[ "$sprc" = "0" ] || cannot_judge "system_profiler -json SPAudioDataType exited $sprc; the default output device could not be confirmed independently"
+	answer="$(classify_audio_json "$out")"
+	case "$answer" in
+	present) SYS_DEVICE=present ;;
+	absent) SYS_DEVICE=absent ;;
+	*) cannot_judge "system_profiler -json SPAudioDataType gave an answer this script cannot read (${answer}); the default output device could not be confirmed independently" ;;
+	esac
 }
+
+if [ "${1:-}" = "--check-audio-json-reader" ]; then
+	[ "$#" = "1" ] || cannot_judge "usage: $0 --check-audio-json-reader"
+	check_audio_json_reader || cannot_judge "the audio JSON reader failed its built-in samples"
+	exit 0
+fi
+
+# Reader check without a build: Scripts/test-rdpsnd.sh --classify-audio-json <file> prints the
+# reader's one-line answer for a saved system_profiler -json output and exits 0.
+if [ "${1:-}" = "--classify-audio-json" ]; then
+	[ "$#" = "2" ] || cannot_judge "usage: $0 --classify-audio-json <file>"
+	classify_audio_json "$2"
+	exit 0
+fi
 
 for c in cmake pkg-config; do
 	command -v "$c" >/dev/null 2>&1 || cannot_judge "required command not found: $c"
