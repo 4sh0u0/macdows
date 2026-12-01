@@ -476,3 +476,139 @@ jobs:
         # spinner to starve and no reason to give up the parallel speed-up.
         timeout-minutes: 10
         run: swift test --package-path Tools/replay-diff
+
+      - name: Build the app, Release configuration (contributor signing settings)
+        # Before this step was added, Tier 2 built the Debug configuration only (the commit that
+        # split the Debug and Release bundle ids registered that), so no Release build product
+        # was made in CI; the Release bundle id was read from the generated project by
+        # BundleIdentityPinTests, not from a built product. Same project, same scheme and same
+        # destination as "Build the app" above; the only difference is -configuration Release.
+        # No signing setting is passed, so the step does not assume a signing identity on the
+        # runner: it builds with App/project.yml's own settings, the way a contributor's checkout
+        # does.
+        #
+        # Placed last, after the Debug build and every test step, so a red here cannot hide the
+        # result of a step that ran before it. The cost of that placement: the three actions/cache
+        # steps above are pinned to v4.3.0, whose action.yml (read at that commit) saves the
+        # cache in a post step with the condition success(), so a red step anywhere in the job,
+        # this one included, means that run saves no cache. The FreeRDP prefix and the generated
+        # project are the ones Bootstrap made; the FreeRDP prebuild scripts of the Macdows and
+        # CRBridge targets run again. The comment above the Macdows target's script in
+        # App/project.yml calls it a fast no-op once the prefix is populated; the CRBridge entry
+        # carries no such comment, and neither was measured under the Release configuration.
+        #
+        # The product directory is asked from xcodebuild with the same arguments instead of
+        # being guessed, because DerivedData is left at its default location (see "Build the
+        # app"). The next step reads the path from this step's output.
+        #
+        # Not measured when this step was written: nothing was built in the lane that wrote it,
+        # so the 10 minutes below is a backstop in the style of the other steps, not a measurement.
+        id: release_build
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project App/Macdows.xcodeproj \
+            -scheme Macdows \
+            -configuration Release \
+            -destination 'platform=macOS,arch=arm64'
+          APP="$(xcodebuild \
+            -project App/Macdows.xcodeproj \
+            -scheme Macdows \
+            -configuration Release \
+            -destination 'platform=macOS,arch=arm64' \
+            -showBuildSettings -json \
+            | jq -er '[.[] | select(.target == "Macdows") | .buildSettings | .TARGET_BUILD_DIR + "/" + .FULL_PRODUCT_NAME] | if length == 1 then .[0] else empty end')" \
+            || { echo "::error::Release build: could not read exactly one Macdows product path from xcodebuild -showBuildSettings"; exit 1; }
+          echo "Release product: $APP"
+          echo "app=$APP" >>"$GITHUB_OUTPUT"
+
+      - name: Release product check (bundle id, version, build number, no get-task-allow)
+        # Reads the product the previous step built and compares it with App/project.yml, which is
+        # the one place the expected values are written: `xcodegen dump --type json` prints the
+        # resolved spec, and jq takes the Release bundle id from settings.configs.Release (no
+        # fallback to the base value, so a deleted Release override cannot pass by matching the
+        # development id) and the version and build number from the App target's base settings.
+        # A key that reads null or empty is red and the message names the key. Every mismatch is
+        # reported with the value read, and the three Info.plist comparisons and the entitlements
+        # check all run before the step exits non-zero; an unreadable spec key, an unreadable
+        # signature, or entitlements that are not a property list stop it at once.
+        #
+        # get-task-allow: the entitlements are read from the signature on the bundle with
+        # `codesign -d --entitlements - --xml`, which writes them to stdout as an XML property
+        # list; stdout goes to a file and stderr to a second file that is printed in the log.
+        # Scripts/sign-and-verify.sh step 4b reads them with `codesign -d --entitlements ":file"`
+        # instead, a form for which codesign prints a deprecation warning (seen on a local macOS
+        # when the lane was written, not read on a runner), and it treats an unreadable result as
+        # "no entitlements"; this step differs
+        # on both points. A signature that codesign cannot read is red here, so an unsigned or
+        # missing bundle does not pass as "no entitlements". An empty entitlements file (no
+        # entitlements at all) is a pass. A non-empty file that plutil -lint does not accept is
+        # red, so a change in codesign's output format cannot read as "no get-task-allow". For a
+        # file that is a property list, the key counts as present when PlistBuddy can print it,
+        # the same test as in that script, so a key whose value is false counts as present.
+        #
+        # APP comes in through the environment so that the commands of this block can be run
+        # outside the workflow against a bundle made by hand.
+        timeout-minutes: 3
+        env:
+          APP: ${{ steps.release_build.outputs.app }}
+        run: |
+          set -euo pipefail
+          BAD=0
+          fail() { echo "::error::Release product check: $1"; exit 1; }
+          [ -n "${APP:-}" ] || fail "the build step gave no product path"
+          [ -d "$APP" ] || fail "no app bundle at '$APP'"
+
+          SPEC_JSON="$(xcodegen dump --spec App/project.yml --type json)" || fail "xcodegen could not dump App/project.yml"
+          # A failing `want` prints nothing; the caller reports, because an echo made inside
+          # $(...) would be captured into the variable instead of reaching the log.
+          want() { printf '%s' "$SPEC_JSON" | jq -er "$1 | select(. != null) | tostring | select(. != \"\")"; }
+          K_ID='.targets.Macdows.settings.configs.Release.PRODUCT_BUNDLE_IDENTIFIER'
+          K_VER='.targets.Macdows.settings.base.MARKETING_VERSION'
+          K_BUILD='.targets.Macdows.settings.base.CURRENT_PROJECT_VERSION'
+          EXP_ID="$(want "$K_ID")" || fail "App/project.yml has no value at $K_ID"
+          EXP_VER="$(want "$K_VER")" || fail "App/project.yml has no value at $K_VER"
+          EXP_BUILD="$(want "$K_BUILD")" || fail "App/project.yml has no value at $K_BUILD"
+
+          PLIST="$APP/Contents/Info.plist"
+          plist_value() { /usr/libexec/PlistBuddy -c "Print :$1" "$PLIST" 2>/dev/null || echo "<missing>"; }
+          check() { # key, expected, label
+            GOT="$(plist_value "$1")"
+            if [ "$GOT" = "$2" ]; then
+              echo "ok: $1 = $GOT"
+            else
+              echo "::error::Release product check: $1 is '$GOT' in the built product, but App/project.yml gives '$2' ($3)"
+              BAD=1
+            fi
+          }
+          check CFBundleIdentifier "$EXP_ID" "settings.configs.Release.PRODUCT_BUNDLE_IDENTIFIER"
+          check CFBundleShortVersionString "$EXP_VER" "settings.base.MARKETING_VERSION"
+          check CFBundleVersion "$EXP_BUILD" "settings.base.CURRENT_PROJECT_VERSION"
+
+          GTA="com.apple.security.get-task-allow"
+          ENT_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/release-entitlements.XXXXXX")"
+          ERR_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/release-codesign-stderr.XXXXXX")"
+          CS_RC=0
+          codesign -d --entitlements - --xml "$APP" >"$ENT_FILE" 2>"$ERR_FILE" || CS_RC=$?
+          if [ -s "$ERR_FILE" ]; then
+            echo "codesign stderr:"
+            sed 's/^/  | /' "$ERR_FILE"
+          fi
+          if [ "$CS_RC" -ne 0 ]; then
+            rm -f "$ENT_FILE" "$ERR_FILE"
+            fail "codesign could not read the signature of $APP (exit $CS_RC), so its entitlements are unknown"
+          fi
+          if [ -s "$ENT_FILE" ] && ! plutil -lint -s "$ENT_FILE" >/dev/null 2>&1; then
+            rm -f "$ENT_FILE" "$ERR_FILE"
+            fail "the entitlements codesign printed for $APP are not a property list, so they are not read as 'no get-task-allow'"
+          fi
+          if [ -s "$ENT_FILE" ] && /usr/libexec/PlistBuddy -c "Print :$GTA" "$ENT_FILE" >/dev/null 2>&1; then
+            echo "::error::Release product check: $GTA is present in the entitlements of the built product; Release must not carry it (CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO under settings.configs.Release in App/project.yml)"
+            BAD=1
+          else
+            echo "ok: no $GTA in the entitlements"
+          fi
+          rm -f "$ENT_FILE" "$ERR_FILE"
+
+          [ "$BAD" -eq 0 ] || exit 1
