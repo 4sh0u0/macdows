@@ -96,6 +96,20 @@
 #             directory. Staging is in run-scenario.sh and NOT in run-matrix.sh on purpose:
 #             the hand-launched lanes never go through run-matrix.sh. See stage_share.)
 #   TIMEOUT   seconds before the connection is closed (default 25)
+#
+# CLIPBOARD REDIRECTION IS ALWAYS OFF (lane relay-clipboard-off, 2026-12-01: the maintainer allowed
+# a small lane that makes relay connections default to it off; that no job can turn it back on is
+# the controller's design ruling). FreeRDP's switch table has the redirection on by default: the
+# vendored source gives the `clipboard` switch a true default, and the client's /help lists it as
+# `[-|/]clipboard`, "Disable Redirect clipboard". So a relay connection whose job did not name
+# `-clipboard` left that default in place. The relay is the single point that builds the client's
+# argv, so it passes `-clipboard` ("Disable clipboard redirection") itself, exactly once, right
+# after /cert:ignore, for EVERY dialling run, whatever job.env says. A job.env XFREERDP_EXTRA that
+# also names `-clipboard` (still accepted, at most once) is folded into that one occurrence, never
+# a second; the allowlist admits no `+clipboard` and no `/clipboard`, so no job.env content can
+# turn the redirection back on. Every dialling run logs `[relay] clipboard-redirection=off` just
+# before its client= line; the program= line (`extra=` shows the job's own XFREERDP_EXTRA) is
+# unchanged.
 set -u
 LAB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$LAB_DIR/../.." && pwd)"
@@ -128,8 +142,9 @@ trap 'exit 143' TERM
 # refuses the whole job as JOB-ENV-INVALID before any connection. The shapes admit no space,
 # quote, glob or comma, so the validated value can be word-split into argv safely.
 # Lane smoke-clip-audio fold r1b (controller ruling 2026-11-30): one more shape, the literal
-# `-clipboard` (FreeRDP's "Disable clipboard redirection"), at most once, so a job whose host-side
-# script reads or writes the host clipboard can connect without this Mac's clipboard redirected.
+# `-clipboard` (FreeRDP's "Disable clipboard redirection"), at most once. Since lane
+# relay-clipboard-off the relay passes it on every connection itself (header), so this shape is
+# accepted for the jobs that already name it and is folded into the relay's one occurrence.
 # Exact string match only -- no prefix, no variant; a value without it is judged as before.
 relay_extra_tokens_ok() { # <XFREERDP_EXTRA value>
     # The split happens with globbing off (and restored afterwards -- bash 3.2 has no
@@ -357,6 +372,7 @@ EOF_JOB_KEYS
             echo "[relay] CLIENT-INVALID -- ${CLIENT_REASON}; no connection attempted"
             RELAY_RC=69
         else
+            echo "[relay] clipboard-redirection=off"
             echo "[relay] client=${CLIENT_VERSION} sha8=${CLIENT_SHA8} source=${XFREERDP_SOURCE}"
             APP_SPEC="/app:program:${PROGRAM}"
             if [ -n "${CMDARGS:-}" ]; then
@@ -373,12 +389,23 @@ EOF_JOB_KEYS
             # shellcheck disable=SC2086
             set -- $XFREERDP_EXTRA
             set +f
+            # CLIPBOARD REDIRECTION IS ALWAYS OFF (header): drop the job's own -clipboard (at most
+            # one, validated above) from the positional list; the single one the relay passes is
+            # the literal after /cert:ignore below. Rotate through "$@" so the other tokens keep
+            # their order; no arrays, bash 3.2 under set -u.
+            clip_n=$#
+            while [ "$clip_n" -gt 0 ]; do
+                clip_tok="$1"
+                shift
+                if [ "$clip_tok" != '-clipboard' ]; then set -- "$@" "$clip_tok"; fi
+                clip_n=$((clip_n - 1))
+            done
             RELAY_DIALLED=1
             # `exec -a xfreerdp` keeps argv[0] what it was before the pin (CLIENT PIN in the header)
             # instead of the pin's absolute path. The subshell execs the client, so $! is the
             # client's own pid and the TIMEOUT kill below still reaches it.
             ( exec -a xfreerdp "$XFREERDP_BIN" "/v:${WIN_HOST}" "/u:${WIN_USER}" "/p:${WIN_PASS}" /cert:ignore \
-                "$@" "$APP_SPEC" "/drive:lab,${SHARE}" /gfx:AVC420 ) &
+                -clipboard "$@" "$APP_SPEC" "/drive:lab,${SHARE}" /gfx:AVC420 ) &
             XPID=$!
             SECS=0
             while kill -0 "$XPID" 2>/dev/null && [ "$SECS" -lt "$TIMEOUT" ]; do

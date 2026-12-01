@@ -518,6 +518,7 @@ client_refused_reasons() { # <label> <reason text>
 	[ "$(last_line)" = "DONE exit=69" ] || r="$r $1:last-line=[$(last_line)];"
 	[ ! -s "$LABTEST_TRACE" ] || r="$r $1:trace=[$(tr '\n' '|' < "$LABTEST_TRACE")];"
 	if grep -qF "$SB/" "$LOG"; then r="$r $1:sandbox-path-in-log;"; fi
+	if grep -qF 'clipboard-redirection' "$LOG"; then r="$r $1:clipboard-line-on-refused-run;"; fi
 	printf '%s' "$r"
 }
 
@@ -597,7 +598,8 @@ begin '1 boundary refused'
 write_job 'C:\Windows\System32\notepad.exe'
 run_relay "$SBLAB/relay.command" "$DENY_FILE"
 if assert_has "$LOG" 'BOUNDARY-REFUSED' && assert_eq "$(last_line)" 'DONE exit=78' 'last log line' \
-	&& assert_eq "$(trace_lines)" '0' 'xfreerdp runs (dials and --version probes)' && assert_lacks "$LOG" 'LABTEST-PLACEHOLDER-SECRET-3f9a'; then
+	&& assert_eq "$(trace_lines)" '0' 'xfreerdp runs (dials and --version probes)' && assert_lacks "$LOG" 'LABTEST-PLACEHOLDER-SECRET-3f9a' \
+	&& assert_lacks "$LOG" 'clipboard-redirection'; then
 	pass "$CASE: BOUNDARY-REFUSED logged, DONE exit=78, xfreerdp never invoked, no credential in the log"
 fi
 
@@ -681,9 +683,10 @@ fi
 
 # 5b. Lane smoke-clip-audio fold r1b: the WHOLE argv vector of every tracked relay job, rebuilt
 #     here from the job's own keys in the relay's fixed order (/v /u /p /cert:ignore, the
-#     XFREERDP_EXTRA tokens, the /app spec, /drive, /gfx). The -clipboard shape added to the
-#     allowlist must change nothing for a job that does not name it: this pins every job's vector
-#     element for element, so a default token or a reordering turns it red.
+#     XFREERDP_EXTRA tokens, the /app spec, /drive, /gfx). Since lane relay-clipboard-off the
+#     vector carries one -clipboard right after /cert:ignore for EVERY job, and the job's own
+#     -clipboard (if any) is folded into it; apart from that this pins every job's vector element
+#     for element, so a further default token or a reordering turns it red.
 begin '5b tracked jobs: whole argv vector'
 vec_ok=0; vec_total=0; vec_failed=''
 for jobfile in "$LAB"/jobs/*.env; do
@@ -696,9 +699,9 @@ for jobfile in "$LAB"/jobs/*.env; do
 		. "$jobfile" >/dev/null 2>&1
 		spec="/app:program:${PROGRAM}"
 		if [ -n "${CMDARGS:-}" ]; then spec="${spec},cmd:${CMDARGS}"; fi
-		v="[/v:192.0.2.10] [/u:labtest-placeholder] [/p:LABTEST-PLACEHOLDER-SECRET-3f9a] [/cert:ignore]"
+		v="[/v:192.0.2.10] [/u:labtest-placeholder] [/p:LABTEST-PLACEHOLDER-SECRET-3f9a] [/cert:ignore] [-clipboard]"
 		set -f
-		for tok in ${XFREERDP_EXTRA:-}; do v="$v [$tok]"; done
+		for tok in ${XFREERDP_EXTRA:-}; do if [ "$tok" != '-clipboard' ]; then v="$v [$tok]"; fi; done
 		set +f
 		printf '%s [%s] [/drive:lab,%s] [/gfx:AVC420]' "$v" "$spec" "$SBRUNTIME/share"
 	)"
@@ -781,6 +784,129 @@ else
 	fail "$CASE: $clip_ok of $clip_jobs clipboard relay jobs carry -clipboard into the argv (failed: ${clip_failed:-none}; fewer than 2 means the jobs were not found)"
 fi
 
+# 5e. Lane relay-clipboard-off (2026-12-01; who ruled what is in relay.command's header): clipboard
+#     redirection is ALWAYS off.
+#     For every tracked relay job, run as shipped and again with XFREERDP_EXTRA='-clipboard' added
+#     to (or already in) its own value: the argv carries `-clipboard` as its own element EXACTLY
+#     once, before the /app spec, right after /cert:ignore, and the log says
+#     `[relay] clipboard-redirection=off` exactly once, before the client= line. The program= line
+#     still shows the job's own XFREERDP_EXTRA (`extra=<none>` / `extra=-clipboard`, as the batch
+#     judges read it), never the relay's own flag. Red when the unconditional flag goes, when it
+#     is added next to the job's own, when a class of job is skipped, or when the log line goes.
+begin '5e every relay job: -clipboard exactly once, log line present'
+clip_total=0; clip_bad=''
+for jobfile in "$LAB"/jobs/*.env; do
+	case "$(basename "$jobfile")" in etw-*.env | smoke-*.env | checkpoint-*.env) continue ;; esac
+	clip_total=$((clip_total + 1))
+	own_extra="$(
+		# shellcheck source=/dev/null
+		. "$jobfile" >/dev/null 2>&1
+		printf '%s' "${XFREERDP_EXTRA:-}"
+	)"
+	for variant in as-shipped with-clipboard; do
+		cp "$jobfile" "$SBRUNTIME/job.env" || exit 1
+		want_extra="$own_extra"
+		if [ "$variant" = with-clipboard ]; then
+			case " $own_extra " in
+				*' -clipboard '*) ;;
+				*) printf '\nXFREERDP_EXTRA=%q\n' "${own_extra:+$own_extra }-clipboard" >> "$SBRUNTIME/job.env"; want_extra="${own_extra:+$own_extra }-clipboard" ;;
+			esac
+		fi
+		: > "$LABTEST_TRACE"
+		: > "$LOG"
+		run_relay "$SBLAB/relay.command" "" exit0
+		argv="$(xfreerdp_argv)"
+		n_flag="$(printf '%s\n' "$argv" | grep -oF '[-clipboard]' | grep -c '' || true)"
+		n_line="$(grep -cxF '[relay] clipboard-redirection=off' "$LOG" || true)"
+		line_no="$(grep -nxF '[relay] clipboard-redirection=off' "$LOG" | head -n 1 | cut -d: -f1)"
+		client_no="$(grep -n '^\[relay\] client=' "$LOG" | head -n 1 | cut -d: -f1)"
+		if [ "$(xfreerdp_calls)" = 1 ] && [ "$n_flag" = 1 ] && [[ "${argv%%\[/app:program:*}" == *'[/cert:ignore] [-clipboard] '* ]] \
+			&& [ "$n_line" = 1 ] && [ -n "$line_no" ] && [ -n "$client_no" ] && [ "$line_no" -lt "$client_no" ] \
+			&& grep -qxF "[relay] program=$(
+				# shellcheck source=/dev/null
+				. "$jobfile" >/dev/null 2>&1; printf '%s' "${PROGRAM:-}"
+			) timeout=$(
+				# shellcheck source=/dev/null
+				. "$jobfile" >/dev/null 2>&1; printf '%s' "${TIMEOUT:-25}"
+			)s extra=${want_extra:-<none>}" "$LOG" \
+			&& [ "$(last_line)" = "DONE exit=0" ]; then
+			:
+		else
+			clip_bad="$clip_bad$(basename "$jobfile"):$variant "
+			note "$(basename "$jobfile") $variant: flags=$n_flag log-lines=$n_line line=$line_no client=$client_no"; note "argv: $argv"
+		fi
+	done
+done
+if [ "$clip_total" -ge 20 ] && [ -z "$clip_bad" ]; then
+	pass "$CASE: all $clip_total relay jobs, as shipped and with -clipboard in XFREERDP_EXTRA, pass exactly one -clipboard right after /cert:ignore and log clipboard-redirection=off once before client=; extra= shows only the job's own value"
+else
+	fail "$CASE: bad runs: ${clip_bad:-none} (total=$clip_total; fewer than 20 means jobs/ shrank)"
+fi
+
+# 5f. Same rule for a job that carries -clipboard among other shapes, in any position; and a job
+#     whose XFREERDP_EXTRA is refused (65) dials nothing and logs no clipboard line (the other
+#     refusal paths assert the same in their own cases).
+begin '5f -clipboard folded into one, in any position; refused runs log no clipboard line'
+reasons=''
+for value in '' '/dynamic-resolution' '-clipboard /scale:180' '/scale:180 -clipboard' '/scale:140 -clipboard /dynamic-resolution'; do
+	printf 'PROGRAM=%q\nXFREERDP_EXTRA=%q\nTIMEOUT=5\n' 'C:\Windows\System32\notepad.exe' "$value" > "$SBRUNTIME/job.env"
+	: > "$LABTEST_TRACE"
+	run_relay "$SBLAB/relay.command" "" exit0
+	argv="$(xfreerdp_argv)"
+	n_flag="$(printf '%s\n' "$argv" | grep -oF '[-clipboard]' | grep -c '' || true)"
+	want=''
+	for tok in $value; do if [ "$tok" != '-clipboard' ]; then want="$want [$tok]"; fi; done
+	[ "$n_flag" = 1 ] || reasons="$reasons [$value]-flags=$n_flag;"
+	[[ "${argv%%\[/app:program:*}" == *"[/cert:ignore] [-clipboard]$want " ]] || reasons="$reasons [$value]-vector;"
+	[ "$(last_line)" = "DONE exit=0" ] || reasons="$reasons [$value]-not-done-0;"
+done
+for value in '/clipboard' '+clipboard' '/scale:150'; do
+	printf 'PROGRAM=%q\nXFREERDP_EXTRA=%q\nTIMEOUT=5\n' 'C:\Windows\System32\notepad.exe' "$value" > "$SBRUNTIME/job.env"
+	: > "$LABTEST_TRACE"
+	run_relay "$SBLAB/relay.command" "" exit0
+	if grep -qF 'clipboard-redirection' "$LOG" || [ "$(trace_lines)" != 0 ]; then reasons="$reasons refused-[$value]-dialled-or-logged;"; fi
+done
+if [ -z "$reasons" ]; then
+	pass "$CASE: one -clipboard in every accepted position, the other tokens in their order; refused values dial nothing and log no clipboard line"
+else
+	fail "$CASE:$reasons"
+fi
+
+# 5g. No job.env content can turn the redirection back on. This case tries two routes (the
+#     enabling spellings in XFREERDP_EXTRA; a function or variable named like the relay's own): the
+#     run still ends with exactly one -clipboard and no /clipboard or +clipboard element anywhere
+#     in the argv. A CMDARGS or PROGRAM that carries such a spelling is not tried by any case: both
+#     go into the one /app element (the relay's code; 5b pins that element for the tracked jobs).
+#     The shell-definition half is a regression guard that duplicates 10b/10c (job.env runs in a
+#     subshell, so those names cannot reach the relay's shell); the enabling-spelling half is this
+#     case's own.
+begin '5g job.env cannot re-enable clipboard redirection'
+reasons=''
+{
+	printf 'PROGRAM=%q\nCMDARGS=%q\nTIMEOUT=5\n' 'C:\Windows\System32\notepad.exe' '-NoProfile'
+	printf 'XFREERDP_EXTRA=%q\n' '-clipboard'
+	printf 'clip_tok=x\nclip_n=0\nXFREERDP_BIN=/bin/true\nset() { :; }\nshift() { :; }\n'
+} > "$SBRUNTIME/job.env"
+: > "$LABTEST_TRACE"
+run_relay "$SBLAB/relay.command" "" exit0
+argv="$(xfreerdp_argv)"
+n_flag="$(printf '%s\n' "$argv" | grep -oF '[-clipboard]' | grep -c '' || true)"
+[ "$(xfreerdp_calls)" = 1 ] || reasons="$reasons not-dialled;"
+[ "$n_flag" = 1 ] || reasons="$reasons flags=$n_flag;"
+[[ "$argv" != *'[/clipboard'* && "$argv" != *'[+clipboard'* ]] || reasons="$reasons enabling-element-in-argv;"
+[ "$(last_line)" = "DONE exit=0" ] || reasons="$reasons last-line=[$(last_line)];"
+for value in '+clipboard' '/clipboard' '/clipboard:direction-to:all' '+clipboard -clipboard' '-clipboard /clipboard'; do
+	printf 'PROGRAM=%q\nXFREERDP_EXTRA=%q\nTIMEOUT=5\n' 'C:\Windows\System32\notepad.exe' "$value" > "$SBRUNTIME/job.env"
+	: > "$LABTEST_TRACE"
+	run_relay "$SBLAB/relay.command" "" exit0
+	if [ "$(trace_lines)" != 0 ] || [ "$(last_line)" != "DONE exit=65" ]; then reasons="$reasons [$value]-not-refused;"; fi
+done
+if [ -z "$reasons" ]; then
+	pass "$CASE: neither shell definitions in job.env nor the enabling spellings in XFREERDP_EXTRA can change the one -clipboard; the enabling spellings are refused (65) before any dial"
+else
+	fail "$CASE:$reasons"
+fi
+
 # 6. xfreerdp's own failure is not the relay's: the relay still writes DONE exit=0 (its
 #    contract is "the run happened"; the job's verdict lives in the share output).
 begin '6 xfreerdp exit 1'
@@ -829,7 +955,7 @@ fi
 begin '9 job.env missing'
 run_relay "$SBLAB/relay.command" "" exit0
 if assert_has "$LOG" 'JOB-ENV-MISSING' && assert_eq "$(last_line)" 'DONE exit=66' 'last log line' && assert_lacks "$LOG" "$SB/" \
-	&& assert_eq "$(trace_lines)" '0' 'xfreerdp runs (dials and --version probes)'; then
+	&& assert_eq "$(trace_lines)" '0' 'xfreerdp runs (dials and --version probes)' && assert_lacks "$LOG" 'clipboard-redirection'; then
 	pass "$CASE: JOB-ENV-MISSING logged (repo-relative, no absolute path), DONE exit=66, xfreerdp never invoked"
 fi
 
@@ -838,7 +964,7 @@ begin '10 job.env without PROGRAM'
 printf 'TIMEOUT=5\n' > "$SBRUNTIME/job.env"
 run_relay "$SBLAB/relay.command" "" exit0
 if assert_has "$LOG" 'JOB-ENV-INVALID' && assert_eq "$(last_line)" 'DONE exit=65' 'last log line' \
-	&& assert_eq "$(trace_lines)" '0' 'xfreerdp runs (dials and --version probes)'; then
+	&& assert_eq "$(trace_lines)" '0' 'xfreerdp runs (dials and --version probes)' && assert_lacks "$LOG" 'clipboard-redirection'; then
 	pass "$CASE: JOB-ENV-INVALID logged, DONE exit=65, xfreerdp never invoked"
 fi
 
@@ -850,7 +976,7 @@ begin '10b job.env cannot redefine the gate'
 printf 'crdp_assert_lab_boundary() { return 0; }\nPROGRAM=%q\n' 'C:\Windows\System32\notepad.exe' > "$SBRUNTIME/job.env"
 run_relay "$SBLAB/relay.command" "$DENY_FILE" exit0
 if assert_has "$LOG" 'BOUNDARY-REFUSED' && assert_eq "$(last_line)" 'DONE exit=78' 'last log line' \
-	&& assert_eq "$(trace_lines)" '0' 'xfreerdp runs (dials and --version probes)'; then
+	&& assert_eq "$(trace_lines)" '0' 'xfreerdp runs (dials and --version probes)' && assert_lacks "$LOG" 'clipboard-redirection'; then
 	pass "$CASE: a job.env redefining crdp_assert_lab_boundary is still refused (job.env is sourced after the gate)"
 fi
 
@@ -861,7 +987,7 @@ begin '10d job.env TIMEOUT not a positive integer'
 write_job 'C:\Windows\System32\notepad.exe' '' 'abc'
 run_relay "$SBLAB/relay.command" "" exit0
 if assert_has "$LOG" 'JOB-ENV-INVALID' && assert_has "$LOG" 'TIMEOUT is not a positive integer' \
-	&& assert_eq "$(last_line)" 'DONE exit=65' 'last log line' && assert_eq "$(trace_lines)" '0' 'xfreerdp runs (dials and --version probes)'; then
+	&& assert_eq "$(last_line)" 'DONE exit=65' 'last log line' && assert_eq "$(trace_lines)" '0' 'xfreerdp runs (dials and --version probes)' && assert_lacks "$LOG" 'clipboard-redirection'; then
 	pass "$CASE: JOB-ENV-INVALID (TIMEOUT) logged, DONE exit=65, xfreerdp never invoked"
 fi
 
@@ -971,7 +1097,9 @@ if assert_eq "$(xfreerdp_calls)" "1" "xfreerdp invocations" && assert_argv_has "
 fi
 
 # 12f-12h. Lane smoke-clip-audio fold r1b: the literal -clipboard, alone or beside the other shapes
-#     in any order, at most once; every other spelling is refused before any connection.
+#     in any order, at most once; every other spelling is refused before any connection. Since
+#     lane relay-clipboard-off the relay passes its own -clipboard right after /cert:ignore on every
+#     connection, so the job's -clipboard is folded into that one (5e-5g pin the count).
 begin '12f XFREERDP_EXTRA -clipboard alone'
 printf 'PROGRAM=%q\nXFREERDP_EXTRA=%q\nTIMEOUT=5\n' 'C:\Windows\System32\notepad.exe' '-clipboard' > "$SBRUNTIME/job.env"
 : > "$LABTEST_TRACE"
@@ -993,14 +1121,14 @@ for value in '/scale-desktop:200 -clipboard' '-clipboard /scale:180 /dynamic-res
 	: > "$LABTEST_TRACE"
 	run_relay "$SBLAB/relay.command" "" exit0
 	argv="$(xfreerdp_argv)"
-	want=''
-	for tok in $value; do want="$want [$tok]"; done
+	want=' [-clipboard]'
+	for tok in $value; do if [ "$tok" != '-clipboard' ]; then want="$want [$tok]"; fi; done
 	[ "$(xfreerdp_calls)" = "1" ] || reasons="$reasons [$value]-not-dialled;"
 	[[ "${argv%%\[/app:program:*}" == *"[/cert:ignore]$want " ]] || reasons="$reasons [$value]-tokens-not-in-order;"
 	[ "$(last_line)" = "DONE exit=0" ] || reasons="$reasons [$value]-not-done-0;"
 done
 if [ -z "$reasons" ]; then
-	pass "$CASE: -clipboard is accepted before or after the scale shapes and passed in the job's order"
+	pass "$CASE: -clipboard is accepted before or after the scale shapes; the relay's one -clipboard sits right after /cert:ignore and the scale tokens follow in the job's order"
 else
 	fail "$CASE:$reasons"
 fi
@@ -2190,7 +2318,7 @@ fi
 
 # Every case must have reported (review r2 B1): a case that neither passed nor failed would
 # otherwise vanish from the tally with exit 0.
-EXPECTED_CASES=70
+EXPECTED_CASES=73
 if [ $((PASSES + FAILURES)) -ne "$EXPECTED_CASES" ]; then
 	fail "case tally: $((PASSES + FAILURES)) cases reported, expected $EXPECTED_CASES -- a case produced no verdict"
 fi
