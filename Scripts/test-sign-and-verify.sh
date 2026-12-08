@@ -19,7 +19,20 @@
 #   - matrix: {/bin/bash, shebang} x {no entitlements, one harmless entitlement}: exit 0, the
 #     "sign-and-verify.sh: OK" line, codesign --verify --deep --strict afterwards, and proof that
 #     the bundle AND its embedded dylib really were re-signed (both start ad-hoc signed WITHOUT the
-#     hardened-runtime flag);
+#     hardened-runtime flag); with the entitlement, the entitlements read back with `- --xml` are
+#     byte-identical before and after the run;
+#   - the two entitlements reads (step 0, before signing; step 4b, after it), driven by a codesign
+#     stand-in that answers only `codesign -d ... --entitlements ...` calls: a result that is not a
+#     property list stops the run (at step 0 before any `codesign --sign`), and so does one that
+#     plutil -lint accepts but that is white space alone or has a string or an empty array at its
+#     root (at step 4b with --release on a bundle that carries get-task-allow; at step 0 white
+#     space and a string root, before any `codesign --sign`); a failed read at step 4b stops it
+#     with and without --release, and a failed read at step 0 goes on with codesign's "...: code
+#     object is not signed at all" message and is refused with other wording that says "not
+#     signed", with an empty message, and with that phrase inside a path that other text
+#     follows on the same line (the end-of-line anchor); a `sed` stand-in that prints the
+#     root line and then exits 1 makes both checks refuse a dictionary they otherwise accept
+#     (at step 0 before any `codesign --sign`, and at step 4b);
 #   - --release: no entitlements -> 0; get-task-allow -> non-zero, naming the entitlement;
 #   - fail-closed: an unknown signing identity -> non-zero; a variable made unbound half-way through
 #     (injected into a staged copy, once after the dylib step and once after the DYLD load check)
@@ -33,16 +46,21 @@
 #     copy of the fixture it launched is still running. Cells that must keep that directory
 #     (every failure after it was created) require the announcement, the name shape, the
 #     fixture inside it and a physical path equal to a recorded one, independently of what the
-#     script says. The oracle does not depend on where the script puts its temporary files, but
-#     it only sees paths made through `mktemp`: a file created any other way is not noticed, and
-#     only processes launched from a recorded DYLD-check directory are looked for;
+#     script says. Once the DYLD load check has passed the script removes that directory, so a
+#     failure after it (the notarization cases) must leave nothing; N3a to N6 and the signal
+#     cases while submit is blocked also require that no directory is announced as preserved.
+#     The oracle does not depend on where the script puts its temporary files, but it only sees
+#     paths made through `mktemp`: a file created any other way is not noticed, and only
+#     processes launched from a recorded DYLD-check directory are looked for;
 #   - notarization path (the part only reachable without --offline), driven by stubs: a fake
 #     `xcrun` (plus fail-closed `notarytool` and `stapler`) is first on PATH and answers
 #     `notarytool history|submit` and `stapler staple` with scripted output and exit codes, logging
-#     every call. Cases: no credentials, Accepted and stapled (the zip handed over is unpacked and
-#     checked: one top-level entry, the cdhash of the signed app, no dyld entitlement), submit
-#     failing (with and without "Accepted" in its output), Invalid, a non-terminal status, staple
-#     failing, the /Debug/ skip and its override, --offline with the stubs on PATH. The real
+#     every call. Cases: no credentials (exit 0 and NOT NOTARIZED without --release, a refusal
+#     with it), Accepted and stapled (the submit call carries --wait --timeout 30m; the zip handed
+#     over is unpacked and checked: one top-level entry, the cdhash of the signed app, no dyld
+#     entitlement), submit failing (with and without "Accepted" in its output), Invalid, a
+#     non-terminal status, two shapes of a wait that ran out of time, staple failing, the /Debug/
+#     skip and its override, --offline with the stubs on PATH. The real
 #     notarytool and stapler are never called, no network is used, and nothing leaves this machine
 #     (see the safety rules below);
 #   - signals, each case on both interpreters: to the script alone, TERM and HUP while the
@@ -56,14 +74,25 @@
 #     announced directory left. Known limits, not covered: a terminal that is closed (seen under
 #     both interpreters) or, with bash 5, a HUP to the whole group while `notarytool submit` is
 #     running can end the script before its cleanup is done (for the group HUP under bash 5 the
-#     EXIT trap was seen not to start at all); SIGKILL cannot be cleaned up; `notarytool submit
-#     --wait` has no timeout;
+#     EXIT trap was seen not to start at all); SIGKILL cannot be cleaned up; the limit on the
+#     notarization wait (--timeout) is checked as an argument and a pin only, the real tool's
+#     behaviour at the limit is not measured;
 #   - source pins: no bare "${NAME[@]}" expansion; the trap's success-sentinel shape, closed: the
 #     sentinel name occurs exactly three times in the code; every variable the trap reads is
 #     initialised before it is installed; one mktemp call and one rm in the whole script, the rm
 #     inside the guard function, which is also exercised directly; `trap` occurs exactly twice
-#     (the EXIT trap and `trap '' HUP` inside it, after `set +e`); and the pins that make the
-#     stubs binding (below).
+#     (the EXIT trap and `trap '' HUP` inside it, after `set +e`); no colon-prefixed
+#     --entitlements destination; exactly one --timeout, taking NOTARY_WAIT_TIMEOUT, which is
+#     assigned once, to 30m; and the pins that make the stubs binding (below).
+#     Known limit: the colon pin and the --timeout pin match text, so an equivalent rewrite gets
+#     past them. A dead line such as `: --timeout "$NOTARY_WAIT_TIMEOUT"` keeps the count at one
+#     while the real submit call loses its --timeout; behind the pin, N2 compares the whole
+#     submit line with one that ends in "--wait --timeout 30m" (read from the code: such a
+#     variant changes the xcrun call and is only ever fed to the pins-only mode, so it has not
+#     been run). A colon assembled at run time (`--entitlements "$C$FILE"` with C=":") gets past
+#     the colon pin and no case catches it: on macOS 27.3 the colon form wrote the same bytes.
+#     Known limit: of the tools the shape check runs, only a failing `sed` has cases; a
+#     failing grep or plutil was measured by the probes of a review round (gate r2), not here.
 # Every signing identity used is ad-hoc ("-", a bare --timestamp is ignored by codesign for it, so
 # the non-offline runs need no network either) except one case that passes an identity name that
 # does not exist; the built bundle is a throwaway (Macdows.app is never launched, and the script
@@ -434,6 +463,21 @@ n_mktemp="$(printf '%s\n' "$code_only" | grep -cE '(^|[^A-Za-z0-9_-])mktemp( |$)
 n_rm="$(printf '%s\n' "$code_only" | grep -cE '(^|[^A-Za-z0-9_-])rm( |$)' || true)"
 n_rm_guard="$(printf '%s\n' "$guard_body" | grep -cE '^[[:space:]]*rm -rf "[$]path"$' || true)"
 if [ "$n_mktemp" -eq 1 ] && [ "$n_rm" -eq 1 ] && [ "$n_rm_guard" -eq 1 ]; then ok "one mktemp call, and the only rm is the guarded one in remove_own_dir"; else bad "mktemp calls: $n_mktemp (want 1); rm calls: $n_rm (want 1), of which in remove_own_dir: $n_rm_guard (want 1)"; fi
+# C5: the entitlements are never read with the deprecated colon-prefixed destination.
+n_colon="$(printf '%s\n' "$code_only" | grep -cE -- '--entitlements[[:space:]]+"?:' || true)"
+if [ "$n_colon" -eq 0 ]; then ok "no colon-prefixed --entitlements destination in the code"; else bad "colon-prefixed --entitlements destination(s) in the code: $n_colon (want 0)"; fi
+# C7: the notary wait is bounded by one constant: --timeout occurs exactly once in the code,
+# directly followed by "$NOTARY_WAIT_TIMEOUT", and that constant is assigned exactly once, to 30m.
+n_to="$(printf '%s\n' "$code_only" | { grep -oE -- '--timeout([^A-Za-z0-9_-]|$)' || true; } | wc -l | tr -d ' ')"
+# shellcheck disable=SC2016 # the dollar sign is regular-expression text
+n_to_ok="$(printf '%s\n' "$code_only" | { grep -oE -- '--timeout "[$]NOTARY_WAIT_TIMEOUT"' || true; } | wc -l | tr -d ' ')"
+n_to_def="$(printf '%s\n' "$code_only" | { grep -oE '[A-Za-z0-9_]*NOTARY_WAIT_TIMEOUT=' || true; } | wc -l | tr -d ' ')"
+n_to_line="$(printf '%s\n' "$code_only" | grep -cx 'NOTARY_WAIT_TIMEOUT="30m"' || true)"
+if [ "$n_to" -eq 1 ] && [ "$n_to_ok" -eq 1 ] && [ "$n_to_def" -eq 1 ] && [ "$n_to_line" -eq 1 ]; then
+	ok "the notary wait has one --timeout, taking NOTARY_WAIT_TIMEOUT, assigned once to 30m"
+else
+	bad "--timeout occurrences: $n_to (want 1), of which followed by \"\$NOTARY_WAIT_TIMEOUT\": $n_to_ok (want 1); assignments of NOTARY_WAIT_TIMEOUT: $n_to_def (want 1), the line NOTARY_WAIT_TIMEOUT=\"30m\": $n_to_line (want 1)"
+fi
 
 if [ "$PINS_ONLY" = 1 ]; then
 	echo
@@ -620,6 +664,20 @@ cat >"$TMP/ent-gta.plist" <<'EOF'
 </dict>
 </plist>
 EOF
+# get-task-allow plus disable-library-validation: a bundle that, before this lane, passed every
+# step after a step-4b read that gave no property list (C1b).
+cat >"$TMP/ent-gta-dlv.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
+	<key>com.apple.security.get-task-allow</key>
+	<true/>
+</dict>
+</plist>
+EOF
 
 cc -dynamiclib -o "$TMP/libsvfixture.dylib" -install_name @rpath/libsvfixture.dylib "$TMP/foo.c" >/dev/null 2>&1 \
 	|| {
@@ -756,7 +814,7 @@ for how in bash32 shebang; do
 	for variant in noent ent; do
 		name="$how / $variant"
 		if [ "$NOTARY_SAFE" -ne 1 ]; then
-			if [ "$variant" = "ent" ]; then fail_cell 7 "$name: $NOT_RUN"; else fail_cell 6 "$name: $NOT_RUN"; fi
+			if [ "$variant" = "ent" ]; then fail_cell 8 "$name: $NOT_RUN"; else fail_cell 6 "$name: $NOT_RUN"; fi
 			continue
 		fi
 		dir="$TMP/m-$how-$variant"
@@ -767,6 +825,7 @@ for how in bash32 shebang; do
 			app="$(make_app "$dir" "")"
 		fi
 		before="$(flags_of "$app")"
+		if [ "$variant" = "ent" ]; then codesign -d --entitlements - --xml "$app" >"$dir/ent-before.xml" 2>/dev/null || true; fi
 		dylib_before="$(flags_of "$app/Contents/Frameworks/libsvfixture.dylib")"
 		rc="$(run_sut "$how" "$dir/out.txt" --identity - --offline "$app")"
 		after="$(flags_of "$app")"
@@ -780,6 +839,9 @@ for how in bash32 shebang; do
 		case "$dylib_after" in *runtime*) ok "$name: the embedded dylib was re-signed (flags $dylib_before -> $dylib_after)" ;; *) bad "$name: the embedded dylib was NOT re-signed (flags $dylib_before -> $dylib_after)" ;; esac
 		if [ "$variant" = "ent" ]; then
 			if codesign -d --entitlements - "$app" 2>/dev/null | grep -qF 'disable-library-validation'; then ok "$name: the existing entitlement is preserved"; else bad "$name: the entitlement was lost"; fi
+			# C9: round trip. Read back with `- --xml` before and after the run, byte for byte.
+			codesign -d --entitlements - --xml "$app" >"$dir/ent-after.xml" 2>/dev/null || true
+			if [ -s "$dir/ent-before.xml" ] && cmp -s "$dir/ent-before.xml" "$dir/ent-after.xml"; then ok "$name: the re-signed entitlements are byte-identical to the input's (read back with - --xml)"; else bad "$name: the re-signed entitlements differ from the input's, or could not be read (before $(wc -c <"$dir/ent-before.xml" | tr -d ' ') bytes, after $(wc -c <"$dir/ent-after.xml" | tr -d ' ') bytes)"; fi
 		fi
 		assert_clean "$name" "$dir/out.txt.mktemp" ""
 	done
@@ -941,6 +1003,240 @@ for how in bash32 shebang; do
 	if [ "$rc" -ne 0 ] && ! grep -qF 'sign-and-verify.sh: OK' "$dir/out.txt"; then ok "$how a directory that cannot be entered: exit $rc, no OK line"; else bad "$how a directory that cannot be entered: exit $rc (want non-zero, no OK line)"; fi
 	assert_clean "$how a directory that cannot be entered" "$dir/out.txt.mktemp" ""
 done
+# --- the two entitlements reads, driven by a codesign stand-in -----------------------------------
+# make_cs_shim <dir> <scenario line>...: a `codesign` first on PATH that intercepts only calls with
+# both -d and --entitlements; every other call goes to the real /usr/bin/codesign unchanged. The
+# Nth intercepted call follows the Nth scenario line: "real" forwards it, "text" writes the
+# human-readable [Dict] form (carrying get-task-allow) to the destination the caller named ("-" is
+# stdout, a leading colon is dropped) and exits 0, "ws", "str" and "arr" write there, in
+# that order, white space alone, an XML property list whose root is a string, and one whose
+# root is an empty array, and exit 0, "rc1:<text>" prints <text> to stderr, nothing to stdout,
+# and exits 1, "rc1empty" prints nothing at all and exits 1. Every call is logged in
+# cs-calls.log, so a case can tell whether any `codesign --sign` ran.
+make_cs_shim() {
+	local d="$1"
+	shift
+	mkdir -p "$d"
+	printf '%s\n' "$@" >"$d/scenario"
+	cat >"$d/codesign" <<'EOF'
+#!/bin/bash
+d="$(cd "$(dirname "$0")" && pwd)"
+printf '%s\n' "$*" >>"$d/cs-calls.log"
+is_d=0
+dest=""
+prev=""
+for a in "$@"; do
+	if [ "$a" = "-d" ]; then is_d=1; fi
+	if [ "$prev" = "--entitlements" ]; then dest="$a"; fi
+	prev="$a"
+done
+if [ "$is_d" -ne 1 ] || [ -z "$dest" ]; then exec /usr/bin/codesign "$@"; fi
+n=$(($(cat "$d/count" 2>/dev/null || echo 0) + 1))
+echo "$n" >"$d/count"
+act="$(sed -n "${n}p" "$d/scenario")"
+body='[Dict]\n\t[Key] com.apple.security.get-task-allow\n\t[Value]\n\t\t[Bool] true\n'
+case "$act" in
+"" | real) exec /usr/bin/codesign "$@" ;;
+text)
+	if [ "$dest" = "-" ]; then printf '%b' "$body"; else printf '%b' "$body" >"${dest#:}"; fi
+	echo "Executable=/cs-shim" >&2
+	exit 0
+	;;
+ws | str | arr)
+	case "$act" in
+	ws) out='  \n\n' ;;
+	str) out='<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n<string>x</string>\n</plist>\n' ;;
+	*) out='<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n<array/>\n</plist>\n' ;;
+	esac
+	if [ "$dest" = "-" ]; then printf '%b' "$out"; else printf '%b' "$out" >"${dest#:}"; fi
+	exit 0
+	;;
+rc1empty) exit 1 ;;
+rc1:*)
+	printf '%s\n' "${act#rc1:}" >&2
+	exit 1
+	;;
+*)
+	echo "cs-shim: unknown scenario line: $act" >&2
+	exit 98
+	;;
+esac
+EOF
+	chmod +x "$d/codesign"
+}
+# cs_case <id> <interpreter> <fixture entitlements plist or ""> <--release or "">
+# <scenario line>...: one --offline run with the stand-in first on PATH (before the recording
+# mktemp, and after CS_EXTRA_PATH when that is set). Sets CS_*.
+CS_RC="" CS_OUT="" CS_SHIM=""
+cs_case() {
+	local id="$1" how="$2" ent="$3" rel="$4" dir app
+	shift 4
+	dir="$TMP/cs-$id-$how"
+	mkdir -p "$dir"
+	CS_SHIM="$dir/shim"
+	make_cs_shim "$CS_SHIM" "$@"
+	app="$(make_app "$dir" "$ent")"
+	CS_OUT="$dir/out.txt"
+	CS_RC="$(RUN_PATH_PREFIX="${CS_EXTRA_PATH:+$CS_EXTRA_PATH:}$CS_SHIM:$RECBIN" run_sut "$how" "$CS_OUT" --identity - --offline ${rel:+"$rel"} "$app")"
+}
+# no_sign_call: no `codesign ... --sign ...` reached the stand-in (so none ran at all).
+no_sign_call() { [ "$(grep -c -- '--sign' "$CS_SHIM/cs-calls.log" 2>/dev/null || true)" = 0 ]; }
+no_ok_line() { ! grep -qF 'sign-and-verify.sh: OK' "$1"; }
+NOT_SIGNED_TEXT="code object is not signed at all"
+# make_sed_shim <dir> <n>: a `sed` first on PATH that, on the <n>th call whose arguments are
+# exactly `-n 4p` (the shape check's root line), runs the real sed, so the line is printed, and
+# then exits 1; every other call goes to the real /usr/bin/sed unchanged. Each such call is
+# logged in sed-calls.log, the failing one as "fail".
+make_sed_shim() {
+	mkdir -p "$1"
+	printf '%s\n' "$2" >"$1/failon"
+	cat >"$1/sed" <<'EOF'
+#!/bin/bash
+d="$(cd "$(dirname "$0")" && pwd)"
+if [ "$#" -eq 2 ] && [ "$1" = "-n" ] && [ "$2" = "4p" ]; then
+	n=$(($(/usr/bin/sed -n '$=' "$d/sed-calls.log" 2>/dev/null || echo 0) + 1))
+	if [ "$n" = "$(cat "$d/failon")" ]; then
+		echo fail >>"$d/sed-calls.log"
+		/usr/bin/sed "$@"
+		exit 1
+	fi
+	echo pass >>"$d/sed-calls.log"
+fi
+exec /usr/bin/sed "$@"
+EOF
+	chmod +x "$1/sed"
+}
+CS_EXTRA_PATH=""
+
+echo "== the entitlements reads (step 0 and step 4b), codesign stand-in, --offline"
+for how in bash32 shebang; do
+	if [ "$NOTARY_SAFE" -ne 1 ]; then
+		fail_cell 53 "$how entitlements reads: $NOT_RUN"
+		continue
+	fi
+	mkdir -p "$TMP/cs-probe-$how"
+	make_cs_shim "$TMP/cs-probe-$how/shim" real
+	if [ "$(PATH="$TMP/cs-probe-$how/shim:$PATH" /bin/bash -c 'command -v codesign')" = "$TMP/cs-probe-$how/shim/codesign" ] \
+		&& [ "$(PATH="$TMP/cs-probe-$how/shim:$PATH" env bash -c 'command -v codesign')" = "$TMP/cs-probe-$how/shim/codesign" ]; then
+		ok "$how C0: the codesign stand-in comes first on PATH under both interpreters"
+	else
+		bad "$how C0: the codesign stand-in does not resolve first on PATH"
+	fi
+
+	# C1: both reads give the text form; --release on a bundle that carries get-task-allow.
+	n="$how C1 (both reads give the text form, --release, get-task-allow)"
+	cs_case C1 "$how" "$TMP/ent-gta.plist" --release text text
+	if [ "$CS_RC" -ne 0 ] && no_ok_line "$CS_OUT"; then ok "$n: exit $CS_RC, no OK line"; else bad "$n: exit $CS_RC (want non-zero, no OK line)"; fi
+	if grep -qF 'before signing are not a property list' "$CS_OUT"; then ok "$n: refused at step 0 with the not-a-property-list message"; else bad "$n: no step-0 not-a-property-list message; tail: $(tail -n 3 "$CS_OUT" | tr '\n' '|')"; fi
+	if no_sign_call; then ok "$n: no codesign --sign ran"; else bad "$n: codesign --sign ran before the refusal"; fi
+	assert_clean "$n" "$CS_OUT.mktemp" ""
+
+	# C1b: step 0 reads the real XML, only the step-4b read gives the text form. Before this lane
+	# that read fell through to "no get-task-allow" and the run passed (the fixture also carries
+	# disable-library-validation, so the DYLD load check passes too).
+	n="$how C1b (only the step-4b read gives the text form, --release, get-task-allow)"
+	cs_case C1b "$how" "$TMP/ent-gta-dlv.plist" --release real text
+	if [ "$CS_RC" -ne 0 ] && no_ok_line "$CS_OUT"; then ok "$n: exit $CS_RC, no OK line"; else bad "$n: exit $CS_RC (want non-zero, no OK line)"; fi
+	if grep -qF 'after signing are not a property list' "$CS_OUT"; then ok "$n: refused at step 4b with the not-a-property-list message"; else bad "$n: no step-4b not-a-property-list message; tail: $(tail -n 3 "$CS_OUT" | tr '\n' '|')"; fi
+	assert_clean "$n" "$CS_OUT.mktemp" ""
+
+	# C2: the step-4b read fails (exit 1, nothing on stdout), with and without --release.
+	for rel in --release ""; do
+		n="$how C2 (the step-4b read exits 1${rel:+, $rel})"
+		cs_case "C2${rel:+r}" "$how" "" "$rel" real "rc1:cs-shim: simulated read failure"
+		if [ "$CS_RC" -ne 0 ] && no_ok_line "$CS_OUT"; then ok "$n: exit $CS_RC, no OK line"; else bad "$n: exit $CS_RC (want non-zero, no OK line)"; fi
+		if grep -qF 'could not read the entitlements back' "$CS_OUT" && grep -qF 'simulated read failure' "$CS_OUT"; then ok "$n: the refusal says so and shows codesign's message"; else bad "$n: no read-back refusal carrying codesign's message; tail: $(tail -n 3 "$CS_OUT" | tr '\n' '|')"; fi
+		assert_clean "$n" "$CS_OUT.mktemp" ""
+	done
+
+	# C3: the step-0 read gives a non-empty file that is not a property list.
+	n="$how C3 (the step-0 read gives the text form)"
+	cs_case C3 "$how" "" "" text
+	if [ "$CS_RC" -ne 0 ] && no_ok_line "$CS_OUT"; then ok "$n: exit $CS_RC, no OK line"; else bad "$n: exit $CS_RC (want non-zero, no OK line)"; fi
+	if no_sign_call; then ok "$n: refused before any codesign --sign"; else bad "$n: codesign --sign ran before the refusal: $(grep -c -- '--sign' "$CS_SHIM/cs-calls.log" || true) call(s)"; fi
+	assert_clean "$n" "$CS_OUT.mktemp" ""
+
+	# C4: the step-0 read exits 1. (i) codesign's "not signed at all" wording: no entitlements to
+	# keep, go on, and say so; (ii) any other wording: refuse before signing, showing it.
+	n="$how C4i (the step-0 read says the bundle is not signed)"
+	cs_case C4i "$how" "" "" "rc1:SvFixture.app: $NOT_SIGNED_TEXT"
+	if [ "$CS_RC" -eq 0 ] && grep -qF 'sign-and-verify.sh: OK' "$CS_OUT"; then ok "$n: exit 0, OK line"; else bad "$n: exit $CS_RC (want 0, OK line); tail: $(tail -n 3 "$CS_OUT" | tr '\n' '|')"; fi
+	if grep -qF 'is not signed yet, so it carries no entitlements to preserve' "$CS_OUT"; then ok "$n: the log says the bundle was not signed"; else bad "$n: no log line saying the bundle was not signed"; fi
+	assert_clean "$n" "$CS_OUT.mktemp" ""
+	n="$how C4ii (the step-0 read exits 1 with another message)"
+	cs_case C4ii "$how" "" "" "rc1:cs-shim: some other failure"
+	if [ "$CS_RC" -ne 0 ] && no_ok_line "$CS_OUT"; then ok "$n: exit $CS_RC, no OK line"; else bad "$n: exit $CS_RC (want non-zero, no OK line)"; fi
+	if no_sign_call && grep -qF 'some other failure' "$CS_OUT"; then ok "$n: refused before any codesign --sign, codesign's message shown"; else bad "$n: codesign --sign ran, or the refusal does not show codesign's message"; fi
+	assert_clean "$n" "$CS_OUT.mktemp" ""
+
+	# C10-C12: the step-4b read gives something plutil -lint accepts but that is not a dictionary
+	# (plutil reads white space alone as an empty one): --release, a bundle that carries
+	# get-task-allow (and disable-library-validation, so the DYLD load check would pass).
+	for v in ws str arr; do
+		case "$v" in
+		ws) id=C10 desc="white space alone" ;;
+		str) id=C11 desc="a property list whose root is a string" ;;
+		*) id=C12 desc="a property list whose root is an empty array" ;;
+		esac
+		n="$how $id (the step-4b read gives $desc, --release, get-task-allow)"
+		cs_case "$id" "$how" "$TMP/ent-gta-dlv.plist" --release real "$v"
+		if [ "$CS_RC" -ne 0 ] && no_ok_line "$CS_OUT"; then ok "$n: exit $CS_RC, no OK line"; else bad "$n: exit $CS_RC (want non-zero, no OK line)"; fi
+		if grep -qF 'after signing are not a property list with a dictionary at its root' "$CS_OUT"; then ok "$n: refused at step 4b"; else bad "$n: no step-4b refusal; tail: $(tail -n 3 "$CS_OUT" | tr '\n' '|')"; fi
+		assert_clean "$n" "$CS_OUT.mktemp" ""
+	done
+
+	# C13, C14: the same shapes from the step-0 read stop the run before any codesign --sign.
+	for v in ws str; do
+		if [ "$v" = ws ]; then id=C13 desc="white space alone"; else id=C14 desc="a property list whose root is a string"; fi
+		n="$how $id (the step-0 read gives $desc)"
+		cs_case "$id" "$how" "" "" "$v"
+		if [ "$CS_RC" -ne 0 ] && no_ok_line "$CS_OUT"; then ok "$n: exit $CS_RC, no OK line"; else bad "$n: exit $CS_RC (want non-zero, no OK line)"; fi
+		if no_sign_call && grep -qF 'before signing are not a property list with a dictionary at its root' "$CS_OUT"; then ok "$n: refused at step 0, before any codesign --sign"; else bad "$n: codesign --sign ran, or no step-0 refusal: $(grep -c -- '--sign' "$CS_SHIM/cs-calls.log" || true) call(s)"; fi
+		assert_clean "$n" "$CS_OUT.mktemp" ""
+	done
+
+	# C15, C16: the step-0 read exits 1 with a message that mentions "not signed" but has no line
+	# ending in ": code object is not signed at all", and with no message at all. Both refuse.
+	n="$how C15 (the step-0 read exits 1, the message says not signed in other words)"
+	cs_case C15 "$how" "" "" "rc1:SvFixture.app: code object is not signed by a known authority"
+	if [ "$CS_RC" -ne 0 ] && no_ok_line "$CS_OUT"; then ok "$n: exit $CS_RC, no OK line"; else bad "$n: exit $CS_RC (want non-zero, no OK line)"; fi
+	if no_sign_call && grep -qF 'not signed by a known authority' "$CS_OUT"; then ok "$n: refused before any codesign --sign, codesign's message shown"; else bad "$n: codesign --sign ran, or the refusal does not show codesign's message"; fi
+	assert_clean "$n" "$CS_OUT.mktemp" ""
+	n="$how C16 (the step-0 read exits 1 with nothing on stderr)"
+	cs_case C16 "$how" "" "" rc1empty
+	if [ "$CS_RC" -ne 0 ] && no_ok_line "$CS_OUT"; then ok "$n: exit $CS_RC, no OK line"; else bad "$n: exit $CS_RC (want non-zero, no OK line)"; fi
+	if no_sign_call && grep -qF 'could not read the entitlements on' "$CS_OUT"; then ok "$n: refused before any codesign --sign"; else bad "$n: codesign --sign ran, or no read refusal; tail: $(tail -n 3 "$CS_OUT" | tr '\n' '|')"; fi
+	assert_clean "$n" "$CS_OUT.mktemp" ""
+
+	# C17: the step-0 read exits 1 and the phrase sits inside a path, with another failure after
+	# it on the same line. Only a line that ends in the phrase means "not signed": refuse.
+	n="$how C17 (the step-0 read exits 1, the phrase inside a path, another failure after it)"
+	cs_case C17 "$how" "" "" "rc1:/tmp/x: $NOT_SIGNED_TEXT/SvFixture.app: some other failure"
+	if [ "$CS_RC" -ne 0 ] && no_ok_line "$CS_OUT"; then ok "$n: exit $CS_RC, no OK line"; else bad "$n: exit $CS_RC (want non-zero, no OK line)"; fi
+	if no_sign_call && grep -qF 'some other failure' "$CS_OUT"; then ok "$n: refused before any codesign --sign, codesign's message shown"; else bad "$n: codesign --sign ran, or the refusal does not show codesign's message"; fi
+	assert_clean "$n" "$CS_OUT.mktemp" ""
+
+	# C18, C19: a dictionary the shape check accepts (the fixture's own entitlements, read for
+	# real) is refused when the check's sed prints the root line and then exits 1: at step 0
+	# (the first such call), before any codesign --sign; at step 4b (the second).
+	for id in C18 C19; do
+		if [ "$id" = C18 ]; then k=1 desc="step 0" msg='before signing are not a property list with a dictionary at its root'; else k=2 desc="step 4b" msg='after signing are not a property list with a dictionary at its root'; fi
+		n="$how $id (the shape check's sed fails at $desc, a dictionary read for real)"
+		make_sed_shim "$TMP/cs-$id-$how/sedshim" "$k"
+		CS_EXTRA_PATH="$TMP/cs-$id-$how/sedshim"
+		cs_case "$id" "$how" "$TMP/ent-harmless.plist" "" real real
+		CS_EXTRA_PATH=""
+		if [ "$CS_RC" -ne 0 ] && no_ok_line "$CS_OUT"; then ok "$n: exit $CS_RC, no OK line"; else bad "$n: exit $CS_RC (want non-zero, no OK line)"; fi
+		if grep -qF "$msg" "$CS_OUT" && grep -qx fail "$TMP/cs-$id-$how/sedshim/sed-calls.log" \
+			&& { [ "$id" = C19 ] || no_sign_call; }; then
+			ok "$n: refused at $desc after the stand-in failed"
+		else
+			bad "$n: no $desc refusal after the stand-in failed, or codesign --sign ran; tail: $(tail -n 3 "$CS_OUT" | tr '\n' '|')"
+		fi
+		assert_clean "$n" "$CS_OUT.mktemp" ""
+	done
+done
+
 if [ "$NOTARY_SAFE" -ne 1 ]; then
 	fail_cell 1 "no run without stubs of its own reached a notarization tool: $NOT_RUN"
 elif [ ! -s "$RECBIN/violations.log" ]; then
@@ -1100,6 +1396,11 @@ call_seq() {
 	if [ -f "$1" ]; then sed -n 's/^xcrun \([a-z]*\) \([a-z]*\).*/\1:\2 /p' "$1" | tr -d '\n'; fi
 }
 no_violations() { [ ! -s "$1/violations.log" ]; }
+# no_kept_line <label> <out-file>: one ok/bad. A failure after the DYLD load check passed must not
+# announce a preserved DYLD-check directory: that directory has been removed by then.
+no_kept_line() {
+	if ! grep -qF 'DYLD-load-check artifacts preserved for inspection' "$2"; then ok "$1: no DYLD-check directory announced as preserved"; else bad "$1: announces a preserved DYLD-check directory: $(kept_of "$2")"; fi
+}
 
 # notary_case <id> <interpreter> <history rc> <submit rc> <submit output> <staple rc> <app subdir or ""> <extra flag or ""> <force 0|1>
 # Runs the copy with the replaced profile name against the fixture, ad-hoc, no --offline unless the
@@ -1129,15 +1430,25 @@ notary_case() {
 		N_RC="$(RUN_PATH_PREFIX="$N_STUBS" run_script "$how" "$SUT" "$N_OUT" --identity - ${8:+"$8"} "$app")"
 	fi
 }
-dyld_kept() { kept_of "$1"; }
 
-echo "== notarization (stubbed): {/bin/bash, shebang} x N1..N8"
+echo "== notarization (stubbed): {/bin/bash, shebang} x N1..N9"
 for how in bash32 shebang; do
-	# N1: no stored credentials -> skipped, not a failure.
+	# N1: the credentials probe fails without --release -> skipped, exit 0, announced as NOT
+	# NOTARIZED.
 	n="$how N1 (history fails)"
 	if notary_case N1 "$how" 1 0 "" 0 "" "" 0; then
-		if [ "$N_RC" -eq 0 ] && grep -qF 'sign-and-verify.sh: OK' "$N_OUT" && grep -qF 'skipping notarization (not a failure)' "$N_OUT"; then ok "$n: exit 0, OK line, skipped as 'not a failure'"; else bad "$n: exit $N_RC (want 0, OK line, skip message)"; fi
+		if [ "$N_RC" -eq 0 ] && grep -qF 'sign-and-verify.sh: OK' "$N_OUT" && grep -qF '] NOT NOTARIZED:' "$N_OUT"; then ok "$n: exit 0, OK line, a line starting NOT NOTARIZED"; else bad "$n: exit $N_RC (want 0, OK line, a log line starting 'NOT NOTARIZED:')"; fi
 		if [ "$(call_seq "$N_STUBS/calls.log")" = "notarytool:history " ] && no_violations "$N_STUBS"; then ok "$n: only 'history' was called"; else bad "$n: calls were '$(call_seq "$N_STUBS/calls.log")', violations: $(cat "$N_STUBS/violations.log" 2>/dev/null || true)"; fi
+		assert_clean "$n" "$N_LOG" ""
+	else
+		fail_cell 3 "$n: not run (source pins red or the stub is not in place)"
+	fi
+
+	# N1r: the credentials probe fails with --release -> a hard failure; nothing is submitted.
+	n="$how N1r (history fails, --release)"
+	if notary_case N1r "$how" 1 0 "status: Accepted" 0 "" "--release" 0; then
+		if [ "$N_RC" -ne 0 ] && ! grep -qF 'sign-and-verify.sh: OK' "$N_OUT" && grep -qF -- '--release requires notarization' "$N_OUT" && grep -qF 'add --offline' "$N_OUT"; then ok "$n: exit $N_RC, no OK line, the refusal names --offline for a rehearsal"; else bad "$n: exit $N_RC (want non-zero, no OK line, the --release refusal); tail: $(tail -n 3 "$N_OUT" | tr '\n' '|')"; fi
+		if [ "$(call_seq "$N_STUBS/calls.log")" = "notarytool:history " ] && no_violations "$N_STUBS"; then ok "$n: only 'history' was called (no submit, no staple)"; else bad "$n: calls were '$(call_seq "$N_STUBS/calls.log")', violations: $(cat "$N_STUBS/violations.log" 2>/dev/null || true)"; fi
 		assert_clean "$n" "$N_LOG" ""
 	else
 		fail_cell 3 "$n: not run (source pins red or the stub is not in place)"
@@ -1150,7 +1461,7 @@ for how in bash32 shebang; do
 		if [ "$(call_seq "$N_STUBS/calls.log")" = "notarytool:history notarytool:submit stapler:staple " ] && no_violations "$N_STUBS"; then ok "$n: calls were history, submit, staple in that order"; else bad "$n: calls were '$(call_seq "$N_STUBS/calls.log")', violations: $(cat "$N_STUBS/violations.log" 2>/dev/null || true)"; fi
 		sub_line="$(grep '^xcrun notarytool submit ' "$N_STUBS/calls.log" | head -n 1 || true)"
 		zip="$(printf '%s' "$sub_line" | awk '{print $4}')"
-		if [ -n "$zip" ] && [ "$sub_line" = "xcrun notarytool submit $zip --keychain-profile $STUB_PROFILE --wait" ] && [ "${zip##*/}" = "SvFixture.zip" ] && [ -f "$N_STUBS/zip-seen-nonempty" ]; then ok "$n: submit got the zip (present and non-empty when called), the replaced profile and --wait"; else bad "$n: submit call was '$sub_line' (zip seen non-empty: $([ -f "$N_STUBS/zip-seen-nonempty" ] && echo yes || echo no))"; fi
+		if [ -n "$zip" ] && [ "$sub_line" = "xcrun notarytool submit $zip --keychain-profile $STUB_PROFILE --wait --timeout 30m" ] && [ "${zip##*/}" = "SvFixture.zip" ] && [ -f "$N_STUBS/zip-seen-nonempty" ]; then ok "$n: submit got the zip (present and non-empty when called), the replaced profile, --wait and --timeout 30m"; else bad "$n: submit call was '$sub_line' (zip seen non-empty: $([ -f "$N_STUBS/zip-seen-nonempty" ] && echo yes || echo no))"; fi
 		if [ "$(grep '^xcrun stapler ' "$N_STUBS/calls.log" | head -n 1 || true)" = "xcrun stapler staple $N_APP" ]; then ok "$n: stapler was given the app path"; else bad "$n: stapler call was '$(grep '^xcrun stapler ' "$N_STUBS/calls.log" | head -n 1 || true)' (want 'xcrun stapler staple $N_APP')"; fi
 		if [ -n "$zip" ] && [ ! -e "${zip%/*}" ]; then ok "$n: the zip's directory is gone afterwards"; else bad "$n: the zip's directory still exists (or no zip was submitted): ${zip%/*}"; fi
 		# What was handed over: unpack the copy the stub took.
@@ -1183,9 +1494,10 @@ for how in bash32 shebang; do
 			fi
 			if ! grep -qF 'sign-and-verify.sh: OK' "$N_OUT" && ! grep -qF 'Notarization complete' "$N_OUT"; then ok "$n: no OK line, no completion message"; else bad "$n: the run claims success"; fi
 			if [ "$(call_seq "$N_STUBS/calls.log")" = "notarytool:history notarytool:submit " ] && no_violations "$N_STUBS"; then ok "$n: no staple call"; else bad "$n: calls were '$(call_seq "$N_STUBS/calls.log")', violations: $(cat "$N_STUBS/violations.log" 2>/dev/null || true)"; fi
-			assert_clean "$n" "$N_LOG" "$(dyld_kept "$N_OUT")" 0 1
+			no_kept_line "$n" "$N_OUT"
+			assert_clean "$n" "$N_LOG" ""
 		else
-			if [ "$variant" = a ]; then fail_cell 5 "$n: not run (source pins red or the stub is not in place)"; else fail_cell 4 "$n: not run (source pins red or the stub is not in place)"; fi
+			if [ "$variant" = a ]; then fail_cell 6 "$n: not run (source pins red or the stub is not in place)"; else fail_cell 5 "$n: not run (source pins red or the stub is not in place)"; fi
 		fi
 	done
 
@@ -1202,9 +1514,10 @@ for how in bash32 shebang; do
 			if [ "$N_RC" -ne 0 ] && grep -qF "did not reach 'Accepted'" "$N_OUT"; then ok "$n: non-zero exit (rc $N_RC), \"did not reach 'Accepted'\""; else bad "$n: exit $N_RC (want non-zero with the 'did not reach' message)"; fi
 			if ! grep -qF 'sign-and-verify.sh: OK' "$N_OUT" && ! grep -qF 'Notarization complete' "$N_OUT"; then ok "$n: no OK line, no completion message"; else bad "$n: the run claims success"; fi
 			if [ "$(call_seq "$N_STUBS/calls.log")" = "notarytool:history notarytool:submit " ] && no_violations "$N_STUBS"; then ok "$n: no staple call"; else bad "$n: calls were '$(call_seq "$N_STUBS/calls.log")', violations: $(cat "$N_STUBS/violations.log" 2>/dev/null || true)"; fi
-			assert_clean "$n" "$N_LOG" "$(dyld_kept "$N_OUT")" 0 1
+			no_kept_line "$n" "$N_OUT"
+			assert_clean "$n" "$N_LOG" ""
 		else
-			fail_cell 4 "$n: not run (source pins red or the stub is not in place)"
+			fail_cell 5 "$n: not run (source pins red or the stub is not in place)"
 		fi
 	done
 
@@ -1214,10 +1527,32 @@ for how in bash32 shebang; do
 		if [ "$N_RC" -eq 65 ]; then ok "$n: the exit status is the failing command's own (65)"; else bad "$n: exit $N_RC (want 65)"; fi
 		if ! grep -qF 'sign-and-verify.sh: OK' "$N_OUT" && ! grep -qF 'Notarization complete' "$N_OUT"; then ok "$n: no OK line, no completion message"; else bad "$n: the run claims success"; fi
 		if [ "$(call_seq "$N_STUBS/calls.log")" = "notarytool:history notarytool:submit stapler:staple " ] && no_violations "$N_STUBS"; then ok "$n: staple was attempted once, after submit"; else bad "$n: calls were '$(call_seq "$N_STUBS/calls.log")', violations: $(cat "$N_STUBS/violations.log" 2>/dev/null || true)"; fi
-		assert_clean "$n" "$N_LOG" "$(dyld_kept "$N_OUT")" 0 1
+		no_kept_line "$n" "$N_OUT"
+		assert_clean "$n" "$N_LOG" ""
 	else
-		fail_cell 4 "$n: not run (source pins red or the stub is not in place)"
+		fail_cell 5 "$n: not run (source pins red or the stub is not in place)"
 	fi
+
+	# N9a / N9b: the bounded wait ran out. What notarytool does then is not documented, so both
+	# shapes: a non-zero exit without "status: Accepted", and exit 0 with a status that is not
+	# Accepted. Either is a refusal that says a time limit is not a rejection, and nothing is stapled.
+	for variant in a b; do
+		if [ "$variant" = a ]; then
+			n="$how N9a (wait timed out: non-zero exit, still in progress)"
+			sub_rc=1
+		else
+			n="$how N9b (wait timed out: exit 0, still in progress)"
+			sub_rc=0
+		fi
+		if notary_case "N9$variant" "$how" 0 "$sub_rc" "Current status: In Progress" 0 "" "" 0; then
+			if [ "$N_RC" -ne 0 ] && grep -qF 'that is not a rejection' "$N_OUT"; then ok "$n: non-zero exit (rc $N_RC), says a time limit is not a rejection"; else bad "$n: exit $N_RC (want non-zero with the time-limit sentence); tail: $(tail -n 3 "$N_OUT" | tr '\n' '|')"; fi
+			if ! grep -qF 'sign-and-verify.sh: OK' "$N_OUT" && ! grep -qF 'Notarization complete' "$N_OUT"; then ok "$n: no OK line, no completion message"; else bad "$n: the run claims success"; fi
+			if [ "$(call_seq "$N_STUBS/calls.log")" = "notarytool:history notarytool:submit " ] && no_violations "$N_STUBS"; then ok "$n: no staple call"; else bad "$n: calls were '$(call_seq "$N_STUBS/calls.log")', violations: $(cat "$N_STUBS/violations.log" 2>/dev/null || true)"; fi
+			assert_clean "$n" "$N_LOG" ""
+		else
+			fail_cell 4 "$n: not run (source pins red or the stub is not in place)"
+		fi
+	done
 
 	# N7: an app under a directory named Debug.
 	n="$how N7 (Debug path)"
@@ -1413,9 +1748,18 @@ sig_cell() {
 			else
 				if [ "$(call_seq "$SG_STUBS/calls.log")" = "notarytool:history notarytool:submit " ] && no_violations "$SG_STUBS"; then ok "$n: no staple call"; else bad "$n: calls were '$(call_seq "$SG_STUBS/calls.log")', violations: $(cat "$SG_STUBS/violations.log" 2>/dev/null || true)"; fi
 			fi
-			assert_clean "$n" "$SG_LOG" "$(kept_of "$SG_OUT")" 0 1
-		else
+			# The DYLD-check directory is kept when a signal ends the run inside the DYLD window; by
+			# the time submit runs it has already been removed (step 5 passed), so nothing is kept.
+			if [ "$point" = win5 ]; then
+				assert_clean "$n" "$SG_LOG" "$(kept_of "$SG_OUT")" 0 1
+			else
+				no_kept_line "$n" "$SG_OUT"
+				assert_clean "$n" "$SG_LOG" ""
+			fi
+		elif [ "$point" = win5 ]; then
 			fail_cell 4 "$n: not run (source pins red, the stub is not in place, or $SG_RC)"
+		else
+			fail_cell 5 "$n: not run (source pins red, the stub is not in place, or $SG_RC)"
 		fi
 	done
 }
