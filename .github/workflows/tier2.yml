@@ -559,7 +559,9 @@ jobs:
         # A key that reads null or empty is red and the message names the key. Every mismatch is
         # reported with the value read, and the three Info.plist comparisons and the entitlements
         # check all run before the step exits non-zero; an unreadable spec key, an unreadable
-        # signature, or entitlements that are not a property list stop it at once.
+        # signature, or entitlements that are not a property list with a dictionary at its
+        # root stop it at once; so does a failed self-test of the entitlements check (below),
+        # which runs before the product is judged.
         #
         # get-task-allow: the entitlements are read from the signature on the bundle with
         # `codesign -d --entitlements - --xml`, which writes them to stdout as an XML property
@@ -569,12 +571,27 @@ jobs:
         # that is white space alone, or whose root is not a dictionary.
         # A signature that codesign cannot read is red here, so an unsigned or
         # missing bundle does not pass as "no entitlements". An empty entitlements file (no
-        # entitlements at all) is a pass. A non-empty file that plutil -lint does not accept is
-        # red. This step does not test for white space alone or for the root's type: such a file
-        # is judged by the PlistBuddy test below alone, which reads white space, a string root
-        # and an empty array root as "no get-task-allow". For a
-        # file that is a property list, the key counts as present when PlistBuddy can print it,
-        # the same test as in that script, so a key whose value is false counts as present.
+        # entitlements at all) is a pass. A non-empty file is red when plutil -lint does not
+        # accept it, when it has no character that is not white space, or when its root is not
+        # a dictionary; the root is read as the fourth line of PlistBuddy's XML print, which
+        # must be <dict> or <dict/>, the same test as in that script. For a file of the right
+        # shape, the key counts as present when PlistBuddy can print it, the same test as in
+        # that script, so a key whose value is false counts as present.
+        #
+        # Self-test: the fourth-line test depends on the output format of the plist tools on the
+        # runner image, and that format can differ between images. So each run, before it judges
+        # the product, prints one "selftest shell=bash ..." line with the version of the bash that
+        # runs this step, then runs the function that decides on small files it makes under
+        # RUNNER_TEMP (/tmp when that is not set) and prints one "selftest fixture=..." line for
+        # each: the fixture, the verdict expected, the verdict got, the detail (the verdict as the
+        # function gave it), and the fourth line of PlistBuddy's XML print (or none). The fixtures
+        # are an empty file, four dictionaries (empty, with another key, with a true key, with a
+        # false key) and four files that must be rejected (white space alone, a string root, an
+        # empty array root, text that is not a property list). The file that is not a property
+        # list is compared as rejected; the detail shows whether plutil -lint refused it or its
+        # shape was wrong. If a fixture gets another verdict, the step is red, names the fixture
+        # and does not judge the product. The self-test covers the function ent_judge, not the
+        # case below it that acts on the verdict for the product.
         #
         # APP comes in through the environment so that the commands of this block can be run
         # outside the workflow against a bundle made by hand.
@@ -587,6 +604,80 @@ jobs:
           fail() { echo "::error::Release product check: $1"; exit 1; }
           [ -n "${APP:-}" ] || fail "the build step gave no product path"
           [ -d "$APP" ] || fail "no app bundle at '$APP'"
+
+          GTA="com.apple.security.get-task-allow"
+          # ent_line4 <file>: the fourth line of PlistBuddy's XML print of the file; empty when
+          # PlistBuddy fails or prints fewer lines. Always succeeds.
+          ent_line4() {
+            local out=""
+            out="$(/usr/libexec/PlistBuddy -x -c Print "$1" 2>/dev/null | sed -n '4p')" || out=""
+            printf '%s' "$out"
+            return 0
+          }
+          # ent_judge <file>: sets ENT_V to empty, notplist, badshape, present or absent. Every
+          # tool is called inside an `if` or a command substitution with a fallback, so the
+          # function does not rely on errexit and always returns 0.
+          ENT_V=""
+          ent_judge() {
+            local f="$1" root=""
+            ENT_V=""
+            if [ ! -s "$f" ]; then ENT_V=empty; return 0; fi
+            if ! plutil -lint -s "$f" >/dev/null 2>&1; then ENT_V=notplist; return 0; fi
+            root="$(ent_line4 "$f")"
+            if ! grep -q '[^[:space:]]' "$f"; then ENT_V=badshape; return 0; fi
+            if [ "$root" != "<dict>" ] && [ "$root" != "<dict/>" ]; then ENT_V=badshape; return 0; fi
+            if /usr/libexec/PlistBuddy -c "Print :$GTA" "$f" >/dev/null 2>&1; then
+              ENT_V=present
+            else
+              ENT_V=absent
+            fi
+            return 0
+          }
+
+          # Self-test of ent_judge on fixtures made here; see the comment above the step.
+          ST_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/release-selftest.XXXXXX")" || fail "could not make a directory for the self-test"
+          ST_BAD=""
+          ST_N=0
+          echo "selftest shell=bash ${BASH_VERSION:-unknown}"
+          st_plist() { # file, root element
+            printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
+              '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+              '<plist version="1.0">' "$2" '</plist>' >"$1"
+          }
+          st_check() { # fixture name, expected verdict (a rejected file is expected as badshape)
+            local got l4
+            ent_judge "$ST_DIR/$1"
+            got="$ENT_V"
+            case "$got" in notplist) got=badshape ;; esac
+            l4="$(ent_line4 "$ST_DIR/$1")"
+            [ -n "$l4" ] || l4="none"
+            echo "selftest fixture=$1 expect=$2 got=$got detail=$ENT_V line4=$l4"
+            ST_N=$((ST_N + 1))
+            [ "$got" = "$2" ] || ST_BAD="$ST_BAD $1"
+          }
+          : >"$ST_DIR/empty"
+          st_check empty empty
+          st_plist "$ST_DIR/dict-empty" '<dict/>'
+          st_check dict-empty absent
+          st_plist "$ST_DIR/dict-other-key" '<dict><key>com.example.other</key><true/></dict>'
+          st_check dict-other-key absent
+          st_plist "$ST_DIR/dict-key-true" "<dict><key>$GTA</key><true/></dict>"
+          st_check dict-key-true present
+          st_plist "$ST_DIR/dict-key-false" "<dict><key>$GTA</key><false/></dict>"
+          st_check dict-key-false present
+          printf ' \n\n  \n' >"$ST_DIR/whitespace"
+          st_check whitespace badshape
+          st_plist "$ST_DIR/root-string" '<string>x</string>'
+          st_check root-string badshape
+          st_plist "$ST_DIR/root-array-empty" '<array/>'
+          st_check root-array-empty badshape
+          printf 'this is not a property list\n' >"$ST_DIR/not-plist"
+          st_check not-plist badshape
+          rm -rf "$ST_DIR"
+          if [ -n "$ST_BAD" ]; then
+            fail "the plist tools of this runner do not behave as this step assumes (self-test fixtures that got another verdict:$ST_BAD), so the product was not judged"
+          fi
+          echo "selftest: $ST_N fixtures, all with the verdict expected"
 
           SPEC_JSON="$(xcodegen dump --spec App/project.yml --type json)" || fail "xcodegen could not dump App/project.yml"
           # A failing `want` prints nothing; the caller reports, because an echo made inside
@@ -614,7 +705,6 @@ jobs:
           check CFBundleShortVersionString "$EXP_VER" "settings.base.MARKETING_VERSION"
           check CFBundleVersion "$EXP_BUILD" "settings.base.CURRENT_PROJECT_VERSION"
 
-          GTA="com.apple.security.get-task-allow"
           ENT_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/release-entitlements.XXXXXX")"
           ERR_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/release-codesign-stderr.XXXXXX")"
           CS_RC=0
@@ -627,16 +717,29 @@ jobs:
             rm -f "$ENT_FILE" "$ERR_FILE"
             fail "codesign could not read the signature of $APP (exit $CS_RC), so its entitlements are unknown"
           fi
-          if [ -s "$ENT_FILE" ] && ! plutil -lint -s "$ENT_FILE" >/dev/null 2>&1; then
-            rm -f "$ENT_FILE" "$ERR_FILE"
-            fail "the entitlements codesign printed for $APP are not a property list, so they are not read as 'no get-task-allow'"
-          fi
-          if [ -s "$ENT_FILE" ] && /usr/libexec/PlistBuddy -c "Print :$GTA" "$ENT_FILE" >/dev/null 2>&1; then
-            echo "::error::Release product check: $GTA is present in the entitlements of the built product; Release must not carry it (CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO under settings.configs.Release in App/project.yml)"
-            BAD=1
-          else
-            echo "ok: no $GTA in the entitlements"
-          fi
-          rm -f "$ENT_FILE" "$ERR_FILE"
+          ent_judge "$ENT_FILE"
+          rm -f "$ERR_FILE"
+          case "$ENT_V" in
+            notplist)
+              rm -f "$ENT_FILE"
+              fail "the entitlements codesign printed for $APP are not a property list, so they are not read as 'no get-task-allow'"
+              ;;
+            badshape)
+              rm -f "$ENT_FILE"
+              fail "the entitlements codesign printed for $APP are white space alone or do not have a dictionary at their root, so they are not read as 'no get-task-allow'"
+              ;;
+            present)
+              echo "::error::Release product check: $GTA is present in the entitlements of the built product; Release must not carry it (CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO under settings.configs.Release in App/project.yml)"
+              BAD=1
+              ;;
+            empty | absent)
+              echo "ok: no $GTA in the entitlements"
+              ;;
+            *)
+              rm -f "$ENT_FILE"
+              fail "the entitlements check gave no verdict for $APP"
+              ;;
+          esac
+          rm -f "$ENT_FILE"
 
           [ "$BAD" -eq 0 ] || exit 1
