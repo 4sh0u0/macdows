@@ -351,13 +351,14 @@ if ! grep -qF 'osascript:unexpected-call' "$LABTEST_REFUSED_TRACE"; then
 fi
 : > "$LABTEST_REFUSED_TRACE"
 env -i LABTEST_TRACE="$LABTEST_TRACE" LABTEST_PID_LEDGER="$LABTEST_PID_LEDGER" LABTEST_XFREERDP_MODE=exit0 PATH="$SB/bin:$PATH" xfreerdp /probe >/dev/null 2>&1
-if ! awk -F'\t' '{print $1}' "$LABTEST_PID_LEDGER" | grep -qE '^[0-9]+$'; then
+# No grep -q on a pipe: under pipefail it can exit early and SIGPIPE the left side, flipping the verdict.
+if ! awk -F'\t' '{print $1}' "$LABTEST_PID_LEDGER" | grep -E '^[0-9]+$' >/dev/null; then
 	printf 'ABORT: the pid ledger did not record a deliberate shim run\n'; exit 1
 fi
 # Gate r1 O3: a shim that stopped recording an identity (always writing an empty second field)
 # must fail the suite loudly here, before any case relies on it -- an empty identity can never be
 # matched by orphan_scan, which would otherwise silently blind the whole orphan check.
-if ! awk -F'\t' '{print $2}' "$LABTEST_PID_LEDGER" | grep -qE '.'; then
+if ! awk -F'\t' '{print $2}' "$LABTEST_PID_LEDGER" | grep -E '.' >/dev/null; then
 	printf 'ABORT: the pid ledger recorded no identity for a deliberate shim run\n'; exit 1
 fi
 : > "$LABTEST_PID_LEDGER"
@@ -1364,7 +1365,7 @@ for form in pinned path; do
 	run_relay "$SBLAB/relay.command" "" exit0
 	n="$(grep -c '^\[relay\] client=' "$LOG" || true)"
 	[ "$n" = "1" ] || reasons="$reasons $form:client-lines=$n;"
-	if grep '^\[relay\] client=' "$LOG" | grep -qF '/'; then reasons="$reasons $form:slash-in-client-line;"; fi
+	if grep '^\[relay\] client=' "$LOG" | grep -F '/' >/dev/null; then reasons="$reasons $form:slash-in-client-line;"; fi
 	if grep -qF "$SB/" "$LOG"; then reasons="$reasons $form:sandbox-path-in-log;"; fi
 done
 if [ -z "$reasons" ]; then
@@ -1631,7 +1632,7 @@ expected_log() { # <out> <fixture> <line>...
 	shift 2
 	pl="$(grep -n '^\[relay\] program=' "$LOG" | head -n 1 | cut -d: -f1)"
 	[ -n "$pl" ] && [ "$pl" -ge 2 ] || return 1
-	sed -n "$((pl - 1))p" "$LOG" | grep -q '^\[relay\] client=' || return 1
+	sed -n "$((pl - 1))p" "$LOG" | grep '^\[relay\] client=' >/dev/null || return 1
 	{ head -n "$pl" "$LOG"; cat "$fixture"; printf '%s\n' "$@"; } > "$out"
 }
 mask_leftovers() { find "$SBRUNTIME" -maxdepth 1 -name '.relay-mask*' | grep -c '' || true; }
@@ -2360,7 +2361,7 @@ fi
 # runs the behavioural half when a non-C locale is actually installed on this machine (CI images
 # often carry only C/C.UTF-8/en_US.UTF-8); LC_ALL=C is hardcoded in proc_identity either way.
 begin 'orphan check identity ignores the caller locale'
-lc_probe="$(locale -a 2>/dev/null | grep -im1 -E '^(zh_CN|de_DE|ja_JP|fr_FR)\.utf-?8$' || true)"
+lc_probe="$(grep -im1 -E '^(zh_CN|de_DE|ja_JP|fr_FR)\.utf-?8$' < <(locale -a 2>/dev/null) || true)"
 if [ -z "$lc_probe" ]; then
 	pass "$CASE: no non-C locale installed on this machine to probe with -- skipped (LC_ALL=C is hardcoded in proc_identity regardless)"
 else

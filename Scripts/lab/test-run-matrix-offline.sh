@@ -965,7 +965,8 @@ for tmpl in stage-path logoff-path; do
 		# shellcheck source=/dev/null
 		rt_effective="$( . "$SBRUNTIME/job.env" >/dev/null 2>&1; printf '%s' "${PROGRAM:-}" )"
 	fi
-	if [ "$rt_nlines" -eq 1 ] && printf '%s' "$rt_effective" | grep -qE '^C:\\.*[^\\]\.exe$'; then
+	# No grep -q on a pipe: under pipefail it can exit early and SIGPIPE the left side, flipping the verdict.
+	if [ "$rt_nlines" -eq 1 ] && printf '%s' "$rt_effective" | grep -E '^C:\\.*[^\\]\.exe$' >/dev/null; then
 		pass "$CASE: $tmpl's runtime job.env has exactly one PROGRAM= line and its effective value (sourced the way relay.command reads it) is a full Windows .exe path"
 	else
 		fail "$CASE: $tmpl's runtime job.env -- $rt_nlines PROGRAM= line(s) (want 1), effective PROGRAM='$rt_effective' (checked the copy, not the template)"
@@ -1022,7 +1023,7 @@ for f in "$LAB"/jobs/*-path.env; do
 	nlines="$(grep -c '^PROGRAM=' "$f")"
 	# shellcheck source=/dev/null
 	v="$( . "$f" >/dev/null 2>&1; printf '%s' "${PROGRAM:-}" )"
-	if [ "$nlines" -eq 1 ] && printf '%s' "$v" | grep -qE '^C:\\.*[^\\]\.exe$'; then
+	if [ "$nlines" -eq 1 ] && printf '%s' "$v" | grep -E '^C:\\.*[^\\]\.exe$' >/dev/null; then
 		pass "$CASE: $(basename "$f") has exactly one PROGRAM= line and its effective value is a full Windows .exe path"
 	else
 		fail "$CASE: $(basename "$f") -- $nlines PROGRAM= line(s) (want 1), effective PROGRAM='$v'"

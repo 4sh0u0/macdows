@@ -497,7 +497,8 @@ else
 		SYNTH_AFTER_LINE="${REAL_CURRENT_LINE/\[display\] current: /[display] after: }"
 		# The WRAPPER's OWN extraction, copied verbatim from display-mode.command.
 		EXTRACTED="$(printf '%s\n' "$SYNTH_AFTER_LINE" | sed -n 's/.* looks=\([0-9][0-9]*\)x\([0-9][0-9]*\) .*/\1 \2/p')"
-		if printf '%s\n' "$EXTRACTED" | grep -qE '^[0-9]+ [0-9]+$'; then
+		# No grep -q on a pipe: under pipefail it can exit early and SIGPIPE the left side, flipping the verdict.
+		if printf '%s\n' "$EXTRACTED" | grep -E '^[0-9]+ [0-9]+$' >/dev/null; then
 			pass "$CASE: the wrapper's sed extracts a real after:-shaped line from the real helper's grammar ($EXTRACTED)"
 		else
 			fail "$CASE: extraction failed against the REAL helper's --sample-line: $REAL_CURRENT_LINE"

@@ -452,7 +452,8 @@ SWIFT
 	printf 'row: %s\n' "$ROW" >"$TEST_DIR/w4c.txt"
 	check "$OK" "W4c cur-a/cur-b against a 3-line file" "a static 3-line judgement file reads cur-a=3 cur-b=3" "$TEST_DIR/w4c.txt"
 	OK=0
-	printf '%s\n' "$ROW" | grep -qE "$SAMPLE_RE" || OK=1
+	# No grep -q on a pipe: under pipefail it can exit early and SIGPIPE the left side, flipping the verdict.
+	printf '%s\n' "$ROW" | grep -E "$SAMPLE_RE" >/dev/null || OK=1
 	case "$ROW" in *" pid=$NO_PID found=0 l0=0 l3=0 l25=0 lx=0 wins=none") ;; *) OK=1 ;; esac
 	printf 'row: %s\n' "$ROW" >"$TEST_DIR/w4e.txt"
 	check "$OK" "W4e no such PID: nothing counted" "the row matches the full WC-1 grammar and ends found=0 l0=0 l3=0 l25=0 lx=0 wins=none" "$TEST_DIR/w4e.txt"
@@ -469,10 +470,10 @@ SWIFT
 	ROW="$(sed -n 2p "$TEST_DIR/w4b2-stdout.txt")"
 	OK=0
 	[ "$RC" -eq 0 ] || OK=1
-	printf '%s\n' "$ROW" | grep -qE "$SAMPLE_RE" || OK=1
+	printf '%s\n' "$ROW" | grep -E "$SAMPLE_RE" >/dev/null || OK=1
 	case "$ROW" in *" pid=$FIX_PID found=1 l0=1 l3=1 l25=0 lx=0 wins="*) ;; *) OK=1 ;; esac
 	WINS="${ROW##* wins=}"
-	printf '%s\n' "$WINS" | grep -qE '^[0-9]+:0:160x90,[0-9]+:3:120x70$' || OK=1
+	printf '%s\n' "$WINS" | grep -E '^[0-9]+:0:160x90,[0-9]+:3:120x70$' >/dev/null || OK=1
 	N1="$(printf '%s' "$WINS" | sed -n 's/^\([0-9]*\):.*/\1/p')"
 	N2="$(printf '%s' "$WINS" | sed -n 's/^[^,]*,\([0-9]*\):.*/\1/p')"
 	[ -n "$N1" ] && [ -n "$N2" ] && [ "$N1" -lt "$N2" ] || OK=1
@@ -505,7 +506,7 @@ SWIFT
 	[ "$(wc -l <"$TEST_DIR/w4d-rows.txt" | tr -d '[:space:]')" -ge 3 ] || OK=1
 	if grep -vqE "$SAMPLE_RE" "$TEST_DIR/w4d-rows.txt"; then OK=1; fi
 	if grep -vqE " pid=$$ found=1 l0=0 l3=0 l25=0 lx=0 wins=none\$" "$TEST_DIR/w4d-rows.txt"; then OK=1; fi
-	sed -n 1p "$TEST_DIR/w4d-rows.txt" | grep -qE ' cur-a=3 ' || OK=1
+	sed -n 1p "$TEST_DIR/w4d-rows.txt" | grep -E ' cur-a=3 ' >/dev/null || OK=1
 	awk '{ a = $4; b = $5; sub(/^cur-a=/, "", a); sub(/^cur-b=/, "", b); a += 0; b += 0
 		if (a > b || a < pb) bad = 1
 		if (a == 3 && b == 5) straddle = 1

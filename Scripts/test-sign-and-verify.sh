@@ -407,7 +407,8 @@ case "$last_code" in
 *=1) ;;
 *) sentinel="" ;;
 esac
-if [ -n "$sentinel" ] && printf '%s' "$sentinel" | grep -qE '^[A-Z][A-Z0-9_]*$'; then
+# No grep -q on a pipe: under pipefail it can exit early and SIGPIPE the left side, flipping the verdict.
+if [ -n "$sentinel" ] && printf '%s' "$sentinel" | grep -E '^[A-Z][A-Z0-9_]*$' >/dev/null; then
 	ok "the last code line sets a success sentinel ($sentinel=1)"
 else
 	bad "the last code line of the script must set the success sentinel to 1; got: $last_code"
@@ -421,9 +422,9 @@ mentions="$(printf '%s\n' "$code_only" | grep -oE "[A-Za-z0-9_]*${sentinel}[A-Za
 if [ "$mentions" -eq 3 ]; then ok "the sentinel name occurs exactly 3 times in the code (init, trap read, final set)"; else bad "the sentinel $sentinel occurs $mentions times in the code (want exactly 3: init, trap read, final set)"; fi
 trap_body="$(awk '/^cleanup_on_exit\(\) \{/{f=1} f{print} f&&/^}/{exit}' "$SUT_SRC")"
 guard_body="$(awk '/^remove_own_dir\(\) \{/{f=1} f{print} f&&/^}/{exit}' "$SUT_SRC")"
-if printf '%s\n' "$trap_body" | grep -qE '[$][{]?'"$sentinel"'([^A-Za-z0-9_]|$)'; then ok "cleanup_on_exit reads the sentinel"; else bad "cleanup_on_exit does not read $sentinel"; fi
-if printf '%s\n' "$trap_body" | grep -qE 'status=[1-9]'; then ok "cleanup_on_exit forces a non-zero status when the sentinel is unset"; else bad "cleanup_on_exit has no fail-closed assignment (status=1)"; fi
-if printf '%s\n' "$code_only" | grep -qE '^trap cleanup_on_exit EXIT$'; then ok "cleanup_on_exit is installed on EXIT"; else bad "no 'trap cleanup_on_exit EXIT' line"; fi
+if printf '%s\n' "$trap_body" | grep -E '[$][{]?'"$sentinel"'([^A-Za-z0-9_]|$)' >/dev/null; then ok "cleanup_on_exit reads the sentinel"; else bad "cleanup_on_exit does not read $sentinel"; fi
+if printf '%s\n' "$trap_body" | grep -E 'status=[1-9]' >/dev/null; then ok "cleanup_on_exit forces a non-zero status when the sentinel is unset"; else bad "cleanup_on_exit has no fail-closed assignment (status=1)"; fi
+if printf '%s\n' "$code_only" | grep -E '^trap cleanup_on_exit EXIT$' >/dev/null; then ok "cleanup_on_exit is installed on EXIT"; else bad "no 'trap cleanup_on_exit EXIT' line"; fi
 # `trap` occurs exactly twice in the code: the EXIT trap, and `trap '' HUP` inside the cleanup,
 # whose first lines are, in this order, `local status=$?`, `set +e`, `trap '' HUP`. A wider
 # signal list, a trap with a body, a second trap, or a missing line is red.
@@ -838,7 +839,7 @@ for how in bash32 shebang; do
 		case "$dylib_before" in *runtime*) bad "$name: fixture precondition broken (dylib already hardened: $dylib_before)" ;; *) ;; esac
 		case "$dylib_after" in *runtime*) ok "$name: the embedded dylib was re-signed (flags $dylib_before -> $dylib_after)" ;; *) bad "$name: the embedded dylib was NOT re-signed (flags $dylib_before -> $dylib_after)" ;; esac
 		if [ "$variant" = "ent" ]; then
-			if codesign -d --entitlements - "$app" 2>/dev/null | grep -qF 'disable-library-validation'; then ok "$name: the existing entitlement is preserved"; else bad "$name: the entitlement was lost"; fi
+			if codesign -d --entitlements - "$app" 2>/dev/null | grep -F 'disable-library-validation' >/dev/null; then ok "$name: the existing entitlement is preserved"; else bad "$name: the entitlement was lost"; fi
 			# C9: round trip. Read back with `- --xml` before and after the run, byte for byte.
 			codesign -d --entitlements - --xml "$app" >"$dir/ent-after.xml" 2>/dev/null || true
 			if [ -s "$dir/ent-before.xml" ] && cmp -s "$dir/ent-before.xml" "$dir/ent-after.xml"; then ok "$name: the re-signed entitlements are byte-identical to the input's (read back with - --xml)"; else bad "$name: the re-signed entitlements differ from the input's, or could not be read (before $(wc -c <"$dir/ent-before.xml" | tr -d ' ') bytes, after $(wc -c <"$dir/ent-after.xml" | tr -d ' ') bytes)"; fi
@@ -1307,7 +1308,7 @@ for how in bash32 shebang; do
 		e) desc="$guard_desc_e" ;;
 		*) desc="$guard_desc_f" ;;
 		esac
-		if [ -n "$guard_body" ] && printf '%s\n' "$guard_out" | grep -qxF "$key:ok"; then ok "$how remove_own_dir: $desc"; else bad "$how remove_own_dir: $desc"; fi
+		if [ -n "$guard_body" ] && printf '%s\n' "$guard_out" | grep -xF "$key:ok" >/dev/null; then ok "$how remove_own_dir: $desc"; else bad "$how remove_own_dir: $desc"; fi
 	done
 done
 
@@ -1472,7 +1473,7 @@ for how in bash32 shebang; do
 		want_hash="$(cdhash_of "$N_APP")"
 		got_hash="$(cdhash_of "$N_STUBS/unzipped/SvFixture.app")"
 		if [ -n "$want_hash" ] && [ "$got_hash" = "$want_hash" ]; then ok "$n: the zipped app has the cdhash of the signed app"; else bad "$n: cdhash of the zipped app '$got_hash' differs from the signed app's '$want_hash'"; fi
-		if [ -d "$N_STUBS/unzipped/SvFixture.app" ] && ! codesign -d --entitlements - "$N_STUBS/unzipped/SvFixture.app" 2>&1 | grep -qF 'allow-dyld-environment-variables'; then ok "$n: the zipped app does not carry allow-dyld-environment-variables"; else bad "$n: the zipped app carries allow-dyld-environment-variables (or is missing)"; fi
+		if [ -d "$N_STUBS/unzipped/SvFixture.app" ] && ! codesign -d --entitlements - "$N_STUBS/unzipped/SvFixture.app" 2>&1 | grep -F 'allow-dyld-environment-variables' >/dev/null; then ok "$n: the zipped app does not carry allow-dyld-environment-variables"; else bad "$n: the zipped app carries allow-dyld-environment-variables (or is missing)"; fi
 		assert_clean "$n" "$N_LOG" ""
 	else
 		fail_cell 9 "$n: not run (source pins red or the stub is not in place)"

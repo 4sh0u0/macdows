@@ -226,7 +226,8 @@ while IFS= read -r f; do
 		continue
 	fi
 	[ "$rc" -eq 0 ] || continue
-	allowlist | cut -d'|' -f1 | grep -qxF "$f" && continue
+	# No grep -q on a pipe: under pipefail it can exit early and SIGPIPE the left side, flipping the verdict.
+	allowlist | cut -d'|' -f1 | grep -xF "$f" >/dev/null && continue
 	case "$f" in
 	Scripts/*) unlisted_lab="$unlisted_lab $f" ;;
 	*) unlisted_product="$unlisted_product $f" ;;
