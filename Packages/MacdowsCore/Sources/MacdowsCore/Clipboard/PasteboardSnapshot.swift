@@ -71,8 +71,9 @@ public enum PasteboardTypes {
 /// Deliberately NOT cleared by a disconnect (S8): the remote text already written stays on the
 /// pasteboard as real data, and it is still remote text after a reconnect.
 public struct PasteboardOwnership: Equatable, Sendable {
-    /// The design's suggested marker name; the App (L4) decides the final one and may pass it.
-    public static let defaultMarkerType = "dev.macdows.remote-clipboard"
+    /// A fixed marker name that starts with the bundle identifier's prefix `es.4sh.macdows`; it is
+    /// one constant shared by every build and is not derived from the bundle at run time.
+    public static let defaultMarkerType = "es.4sh.macdows.remote-clipboard"
 
     public let markerType: String
     public private(set) var lastOwnWriteChangeCount: Int?

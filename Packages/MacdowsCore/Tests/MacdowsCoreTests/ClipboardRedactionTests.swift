@@ -149,6 +149,21 @@ struct ClipboardSourcePinTests {
         return try names.map { ($0, try String(contentsOf: directory.appendingPathComponent($0), encoding: .utf8)) }
     }
 
+    /// Every file whose name ends in lower-case `.swift` in the Clipboard directory and in the
+    /// directories below it; the name is the path relative to the directory. Not listed: a file
+    /// under a subdirectory that is a symbolic link (the walk did not enter one, gate r2 B9), and a
+    /// file whose extension is spelled otherwise (for example `.SWIFT`).
+    static func clipboardSourcesRecursive() throws -> [(name: String, text: String)] {
+        let directory = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // MacdowsCoreTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // package root
+            .appendingPathComponent("Sources/MacdowsCore/Clipboard")
+        guard let walker = FileManager.default.enumerator(atPath: directory.path) else { return [] }
+        let names = (walker.allObjects as? [String] ?? []).filter { $0.hasSuffix(".swift") }.sorted()
+        return try names.map { ($0, try String(contentsOf: directory.appendingPathComponent($0), encoding: .utf8)) }
+    }
+
     @Test("every Clipboard source file is free of print/log calls and of AppKit/FreeRDP imports")
     func noLoggingNoAppKit() throws {
         let sources = try Self.clipboardSources()
@@ -193,5 +208,44 @@ struct ClipboardSourcePinTests {
                 #expect(set.isDisjoint(with: ["public", "open", "package"]), "\(declaration) is declared '\(words)'")
             }
         }
+    }
+
+    /// The marker name is one fixed constant. Counts are over the raw text, comments included, of
+    /// the files `clipboardSourcesRecursive()` lists (its note says which files it does not list).
+    /// They count the contiguous name only: a name built by joining pieces (for example
+    /// `"es.4sh.macdows." + "remote-clipboard"`) is not seen, and neither is a name outside the
+    /// Clipboard directory.
+    @Test("the marker type name is one literal in the Clipboard sources: declared once, nowhere else")
+    func markerTypeNameIsOneLiteral() throws {
+        let sources = try Self.clipboardSourcesRecursive()
+        #expect(sources.count >= 8, "the Clipboard directory must be found relative to #filePath")
+        let name = "es.4sh.macdows.remote-clipboard"
+        let declaration = "public static let defaultMarkerType = \"" + name + "\""
+        let snapshot = sources.filter { $0.name == "PasteboardSnapshot.swift" }
+        #expect(snapshot.count == 1)
+        for (_, text) in snapshot {
+            #expect(text.components(separatedBy: declaration).count - 1 == 1)
+        }
+        let total = sources.reduce(0) { $0 + $1.text.components(separatedBy: name).count - 1 }
+        #expect(total == 1, "the marker name occurs \(total) times in the Clipboard sources")
+    }
+
+    @Test("the previous marker prefix occurs nowhere in the Clipboard sources, comments included")
+    func previousMarkerPrefixIsGone() throws {
+        let sources = try Self.clipboardSourcesRecursive()
+        #expect(sources.count >= 8, "the Clipboard directory must be found relative to #filePath")
+        let previous = "dev." + "macdows"
+        for (name, text) in sources {
+            #expect(!text.contains(previous), "\(name) contains the previous prefix")
+        }
+    }
+
+    @Test("the default marker type shares the bundle identifier's prefix and has no dev segment")
+    func defaultMarkerTypeValue() {
+        let value = PasteboardOwnership.defaultMarkerType
+        #expect(value == "es.4sh.macdows.remote-clipboard")
+        #expect(value.hasPrefix("es.4sh.macdows."))
+        #expect(!value.hasPrefix("es.4sh.macdows.dev"))
+        #expect(PasteboardOwnership().markerType == value)
     }
 }
