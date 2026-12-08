@@ -218,6 +218,27 @@ private let hookRun = "driver.topologyRefresh = { [weak self, unowned newSession
 
 @Suite("adr/0026 L4 — the App's clipboard wiring, pinned as source on a closed syntax")
 struct ClipboardAppPinTests {
+    /// Counts the contiguous text `remote-clipboard` and the previous prefix in each App product
+    /// `.swift` file (under App/, not App/MacdowsAppTests/ and not App/CRBridge/), in two views:
+    /// the scanner's literal view (or the raw text for a file the scanner refuses) and the file
+    /// text itself, so a comment counts too. It does not look at other file types (plist,
+    /// xcstrings, scripts), at MacdowsCore, or at a name built by joining pieces (for example
+    /// `"remote" + "-clipboard"`); the Core pin counts only the contiguous new name.
+    @Test("the pasteboard marker name is not spelled in any App product source")
+    func markerNameIsNotSpelledInTheApp() throws {
+        let files = try clipAppProductSwiftFiles()
+        #expect(files.count >= 20, "the walk must find the App's product sources")
+        let previous = "dev." + "macdows"
+        for file in files {
+            let view = try clipScannedOrRaw(file).literal
+            let raw = try clipSource(file)
+            for text in [view, raw] {
+                #expect(clipOccurrences("remote-clipboard", in: text) == 0, "\(file) spells the marker name")
+                #expect(clipOccurrences(previous, in: text) == 0, "\(file) spells the previous prefix")
+            }
+        }
+    }
+
     @Test("the scanner itself: comments (nested), strings, interpolations, and the refused shapes")
     func theScannerSeesWhatTheCompilerSees() {
         let scan = clipSwiftScan("a /* x /* y */ z */ b // c\n\"s.clipboardMode\" \"\\(x.clipboardMode) q\" \"e\\\"f\"")
