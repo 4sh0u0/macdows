@@ -241,7 +241,11 @@ SET_HUNK='diff --git a/CMakeLists.txt b/CMakeLists.txt
 check 'a set(KNOB ON ... FORCE) line refuses (it would defeat "default OFF")'       1 'rule 1' --patch-dir "$TMP/g-set" --no-apply --no-lock
 { printf '%s\n' "$MARKER"; printf '%s\n' "${OPTION_HUNK/@@ -1,1 +1,2 @@/@@ -1,1 +1,3 @@}" | sed 's|^+option(MACDOWS_LAB_FIXTURE|+#[[ bracket comment start\n+option(MACDOWS_LAB_FIXTURE|'; } > "$TMP/g-bracket/0001-lab.patch"
 check 'a CMake bracket-comment opener as an added line refuses'                    1 'rule 1' --patch-dir "$TMP/g-bracket" --no-apply --no-lock
-{ printf '%s\n' "$MARKER"; printf '%s\n' "$OPTION_HUNK"; printf '%s\n' "${GUARD_HUNK/+\/\* Macdows lab patch: the lab-only option omits the flag. \*\//+\/* MACDOWS_LAB_FIXTURE *\/ system(\"x\");}"; } > "$TMP/g-tail/0001-lab.patch"
+# For GUARD_COMMENT here and SPLICE_OLD below, the pattern lives in a quoted variable and the
+# replacements contain no backslash-slash pair: bash 3.2 keeps the backslash of such a pair in a
+# replacement; bash 5.3 drops it.
+GUARD_COMMENT='+/* Macdows lab patch: the lab-only option omits the flag. */'
+{ printf '%s\n' "$MARKER"; printf '%s\n' "$OPTION_HUNK"; printf '%s\n' "${GUARD_HUNK/"$GUARD_COMMENT"/+/* MACDOWS_LAB_FIXTURE */ system(\"x\");}"; } > "$TMP/g-tail/0001-lab.patch"
 check 'a comment followed by code on the same line refuses'                        1 'rule 1' --patch-dir "$TMP/g-tail" --no-apply --no-lock
 MODE_BLOCK='diff --git a/scripts/run.sh b/scripts/run.sh
 old mode 100644
@@ -291,13 +295,14 @@ SPLICE_HUNK='diff --git a/channels/rdpgfx/client/rdpgfx_main.c b/channels/rdpgfx
  #include <freerdp/config.h>
 +// Macdows lab patch: cosmetic note \
  #include <winpr/assert.h>'
+SPLICE_OLD='+// Macdows lab patch: cosmetic note '\\
 { printf '%s\n' "$MARKER"; printf '%s\n' "$OPTION_HUNK"; printf '%s\n' "$SPLICE_HUNK"; } > "$TMP/g-splice/0001-lab.patch"
 check 'a // comment ending in a backslash (splices the next line) refuses (B-10)'      1 'rule 1' --patch-dir "$TMP/g-splice" --no-apply --no-lock
-{ printf '%s\n' "$MARKER"; printf '%s\n' "$OPTION_HUNK"; printf '%s\n' "${SPLICE_HUNK/+\/\/ Macdows lab patch: cosmetic note \\/+\/* Macdows lab patch *\/ \\}"; } > "$TMP/g-splice2/0001-lab.patch"
+{ printf '%s\n' "$MARKER"; printf '%s\n' "$OPTION_HUNK"; printf '%s\n' "${SPLICE_HUNK/"$SPLICE_OLD"/+/* Macdows lab patch */ \\}"; } > "$TMP/g-splice2/0001-lab.patch"
 check 'a /* */ comment followed by a backslash refuses'                                 1 'rule 1' --patch-dir "$TMP/g-splice2" --no-apply --no-lock
-{ printf '%s\n' "$MARKER"; printf '%s\n' "$OPTION_HUNK"; printf '%s\n' "${SPLICE_HUNK/+\/\/ Macdows lab patch: cosmetic note \\/+\/\/ Macdows lab patch: note ??\/}"; } > "$TMP/g-trigraph/0001-lab.patch"
+{ printf '%s\n' "$MARKER"; printf '%s\n' "$OPTION_HUNK"; printf '%s\n' "${SPLICE_HUNK/"$SPLICE_OLD"/+// Macdows lab patch: note ??/}"; } > "$TMP/g-trigraph/0001-lab.patch"
 check 'a // comment ending in the ??/ trigraph (a backslash in ISO mode) refuses'       1 'rule 1' --patch-dir "$TMP/g-trigraph" --no-apply --no-lock
-{ printf '%s\n' "$MARKER"; printf '%s\n' "$OPTION_HUNK"; printf '%s\n' "${SPLICE_HUNK/+\/\/ Macdows lab patch: cosmetic note \\/+\/\/ Macdows lab patch: a plain note}"; } > "$TMP/g-slashslash/0001-lab.patch"
+{ printf '%s\n' "$MARKER"; printf '%s\n' "$OPTION_HUNK"; printf '%s\n' "${SPLICE_HUNK/"$SPLICE_OLD"/+// Macdows lab patch: a plain note}"; } > "$TMP/g-slashslash/0001-lab.patch"
 check 'a plain // comment line passes'                                                   0 '1 patch(es) validated' --patch-dir "$TMP/g-slashslash" --no-apply --no-lock
 
 echo "== header boundary: only a real diff line ends the header (gate r1 m-3)"

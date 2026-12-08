@@ -2361,7 +2361,7 @@ fi
 # runs the behavioural half when a non-C locale is actually installed on this machine (CI images
 # often carry only C/C.UTF-8/en_US.UTF-8); LC_ALL=C is hardcoded in proc_identity either way.
 begin 'orphan check identity ignores the caller locale'
-lc_probe="$(grep -im1 -E '^(zh_CN|de_DE|ja_JP|fr_FR)\.utf-?8$' < <(locale -a 2>/dev/null) || true)"
+lc_probe="$(grep -im1 -E '^(zh_CN|de_DE|ja_JP|fr_FR)\.utf-?8$' <<<"$MASK_LOCALES" || true)"
 if [ -z "$lc_probe" ]; then
 	pass "$CASE: no non-C locale installed on this machine to probe with -- skipped (LC_ALL=C is hardcoded in proc_identity regardless)"
 else
