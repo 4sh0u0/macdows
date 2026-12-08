@@ -13,6 +13,9 @@ import MacdowsCore
 ///  - "Expected certificate fingerprint (optional)" is the preset (§5.2): parsed with
 ///    `CertificateFingerprint.parse`, SHA-1 lengths refused with their own message. Changing it
 ///    never touches an existing pin (§5.3).
+///  - In edit mode, a Save that changes the address or the port asks for the pin to be cleared
+///    (`EditorChanges.clearPin`, ADR-0027 D-3); the preset is kept. A change to the name, the
+///    user name or the password alone does not.
 @MainActor
 final class HostEditorSheet: NSObject, NSTextFieldDelegate {
     enum Mode {
@@ -254,12 +257,29 @@ final class HostEditorSheet: NSObject, NSTextFieldDelegate {
     }
 
     @objc private func savePressed(_ sender: Any?) {
+        guard let outcome = makeOutcome() else { return }
+        finish(outcome)
+    }
+
+    /// ADR-0027 D-3: the address compared with surrounding white space removed and otherwise
+    /// character for character (a change of case counts), the port by value.
+    static func addressOrPortChanged(from record: HostRecord, address: String, port: UInt16) -> Bool {
+        record.address.trimmingCharacters(in: .whitespacesAndNewlines) != address.trimmingCharacters(in: .whitespacesAndNewlines)
+            || record.port != port
+    }
+
+    /// What Save hands back, built from the fields; nil when they do not validate. The password
+    /// fields are emptied once the typed password has been taken.
+    func makeOutcome() -> Outcome? {
         guard case .success(let valid) = Self.validate(address: addressField.stringValue, port: portField.stringValue,
-                                                        preset: presetField.stringValue) else { return }
+                                                        preset: presetField.stringValue) else { return nil }
         let base: HostRecord
+        var clearPin = false
         switch mode {
         case .new: base = HostRecord(displayName: "", address: valid.address, userName: "")
-        case .edit(let record): base = record
+        case .edit(let record):
+            base = record
+            clearPin = Self.addressOrPortChanged(from: record, address: valid.address, port: valid.port)
         }
         var record = base
         record.displayName = nameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -278,8 +298,8 @@ final class HostEditorSheet: NSObject, NSTextFieldDelegate {
             expected = .some(valid.preset)
         }
         let changes = HostActions.EditorChanges(host: record.id, displayName: record.title, newPassword: password,
-                                                remember: record.remembersPassword, expected: expected)
-        finish(Outcome(record: record, changes: changes))
+                                                remember: record.remembersPassword, expected: expected, clearPin: clearPin)
+        return Outcome(record: record, changes: changes)
     }
 
     @objc private func cancelPressed(_ sender: Any?) {

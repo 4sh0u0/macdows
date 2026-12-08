@@ -175,7 +175,8 @@ extension PinStore {
         try write(record, for: host, displayName: displayName)
     }
 
-    /// The Host Editor's preset field (UI-1 spec §5.3: editing the preset never touches the pin).
+    /// The Host Editor's preset field (UI-1 spec §5.3: editing the preset never touches the pin;
+    /// an address or port change clears it through `clearPin(for:displayName:)`, ADR-0027 D-3).
     /// An item left with neither pin nor preset is deleted.
     func setExpected(_ expected: CertificateFingerprint?, for host: HostID, displayName: String) throws {
         var record = try currentRecord(for: host)
@@ -212,6 +213,14 @@ extension PinStore {
     }
 
     private func resetPin(of host: HostID, displayName: (HostID) -> String, cleared: inout [HostID]) throws {
+        if try clearPin(for: host, displayName: displayName(host)) { cleared.append(host) }
+    }
+
+    /// One host's pin cleared and its preset kept: Reset All Pins calls this item by item, and
+    /// `HostActions.applyEditorChanges` calls it when `EditorChanges.clearPin` is set (ADR-0027 D-3).
+    /// An item left with nothing in it is deleted; an item that cannot be read throws and is not
+    /// written. Returns whether the item had a pin before.
+    func clearPin(for host: HostID, displayName: String) throws -> Bool {
         var record = try currentRecord(for: host)
         let hadPin = record.sha256 != nil
         record.sha256 = nil
@@ -223,8 +232,8 @@ extension PinStore {
         if record.isEmpty {
             try delete(for: host)
         } else {
-            try write(record, for: host, displayName: displayName(host))
+            try write(record, for: host, displayName: displayName)
         }
-        if hadPin { cleared.append(host) }
+        return hadPin
     }
 }
