@@ -170,9 +170,9 @@ private func clipScanned(_ relative: String) throws -> ClipSwiftScan {
     return scan
 }
 
-/// For the walk: the scan, or -- for a file the scanner refuses -- the raw text as the literal view
-/// and NOTHING as the code view, so a count can only come out higher (comments included, no type
-/// name subtracted), never lower.
+/// For the walk: the scan, or -- for a file the scanner refuses -- the file's white-space-separated
+/// words joined with single spaces as the literal view and NOTHING as the code view, so a count
+/// can only come out higher (comments included, no type name subtracted), never lower.
 private func clipScannedOrRaw(_ relative: String) throws -> ClipSwiftScan {
     let text = try clipSource(relative)
     let scan = clipSwiftScan(text)
@@ -220,10 +220,12 @@ private let hookRun = "driver.topologyRefresh = { [weak self, unowned newSession
 struct ClipboardAppPinTests {
     /// Counts the contiguous text `remote-clipboard` and the previous prefix in each App product
     /// `.swift` file (under App/, not App/MacdowsAppTests/ and not App/CRBridge/), in two views:
-    /// the scanner's literal view (or the raw text for a file the scanner refuses) and the file
-    /// text itself, so a comment counts too. It does not look at other file types (plist,
-    /// xcstrings, scripts), at MacdowsCore, or at a name built by joining pieces (for example
-    /// `"remote" + "-clipboard"`); the Core pin counts only the contiguous new name.
+    /// the scanner's literal view (or, for a file the scanner refuses, the file's white-space-
+    /// separated words joined with single spaces) and the file text itself, so a comment counts
+    /// too. It does not look at other file types (plist, xcstrings, scripts), at MacdowsCore, or at
+    /// a name built by joining pieces (for example `"remote" + "-clipboard"`). The Core pins
+    /// (ClipboardRedactionTests) count the contiguous new name once and the previous prefix zero
+    /// times, in the Clipboard sources of MacdowsCore only.
     @Test("the pasteboard marker name is not spelled in any App product source")
     func markerNameIsNotSpelledInTheApp() throws {
         let files = try clipAppProductSwiftFiles()
@@ -287,7 +289,8 @@ struct ClipboardAppPinTests {
             }
         }
         #expect(walked > 50, "the walk found the sources (\(walked))")
-        // The files the scanner refuses (counted on their raw text): never one of the clipboard's.
+        // The files the scanner refuses (the walk above counts them on their words joined with
+        // single spaces): never one of the clipboard's.
         var refused: [String] = []
         for file in try clipAppProductSwiftFiles() where !clipSwiftScan(try clipSource(file)).refused.isEmpty {
             refused.append(file)

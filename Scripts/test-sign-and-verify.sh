@@ -32,7 +32,11 @@
 #     signed", with an empty message, and with that phrase inside a path that other text
 #     follows on the same line (the end-of-line anchor); a `sed` stand-in that prints the
 #     root line and then exits 1 makes both checks refuse a dictionary they otherwise accept
-#     (at step 0 before any `codesign --sign`, and at step 4b);
+#     (at step 0 before any `codesign --sign`, and at step 4b).
+#     Known limit: of the tools the shape check runs, only a failing `sed` has cases (at both
+#     steps). A failing grep or plutil was measured at step 4b only, by the probes of a review
+#     round (gate r2), not here; at step 0 it was read from the code (the same function) and
+#     not run.
 #   - --release: no entitlements -> 0; get-task-allow -> non-zero, naming the entitlement;
 #   - fail-closed: an unknown signing identity -> non-zero; a variable made unbound half-way through
 #     (injected into a staged copy, once after the dylib step and once after the DYLD load check)
@@ -91,8 +95,6 @@
 #     variant changes the xcrun call and is only ever fed to the pins-only mode, so it has not
 #     been run). A colon assembled at run time (`--entitlements "$C$FILE"` with C=":") gets past
 #     the colon pin and no case catches it: on macOS 27.3 the colon form wrote the same bytes.
-#     Known limit: of the tools the shape check runs, only a failing `sed` has cases; a
-#     failing grep or plutil was measured by the probes of a review round (gate r2), not here.
 # Every signing identity used is ad-hoc ("-", a bare --timestamp is ignored by codesign for it, so
 # the non-offline runs need no network either) except one case that passes an identity name that
 # does not exist; the built bundle is a throwaway (Macdows.app is never launched, and the script
@@ -1473,7 +1475,10 @@ for how in bash32 shebang; do
 		want_hash="$(cdhash_of "$N_APP")"
 		got_hash="$(cdhash_of "$N_STUBS/unzipped/SvFixture.app")"
 		if [ -n "$want_hash" ] && [ "$got_hash" = "$want_hash" ]; then ok "$n: the zipped app has the cdhash of the signed app"; else bad "$n: cdhash of the zipped app '$got_hash' differs from the signed app's '$want_hash'"; fi
-		if [ -d "$N_STUBS/unzipped/SvFixture.app" ] && ! codesign -d --entitlements - "$N_STUBS/unzipped/SvFixture.app" 2>&1 | grep -F 'allow-dyld-environment-variables' >/dev/null; then ok "$n: the zipped app does not carry allow-dyld-environment-variables"; else bad "$n: the zipped app carries allow-dyld-environment-variables (or is missing)"; fi
+		# The read goes into a variable first: in a pipeline under pipefail a failing codesign made the negation true.
+		z_rc=1; z_ent=""
+		if [ -d "$N_STUBS/unzipped/SvFixture.app" ]; then z_rc=0; z_ent="$(codesign -d --entitlements - "$N_STUBS/unzipped/SvFixture.app" 2>&1)" || z_rc=$?; fi
+		if [ "$z_rc" -eq 0 ] && [[ "$z_ent" != *allow-dyld-environment-variables* ]]; then ok "$n: the zipped app does not carry allow-dyld-environment-variables"; else bad "$n: the zipped app carries allow-dyld-environment-variables (or is missing, or codesign could not read its entitlements)"; fi
 		assert_clean "$n" "$N_LOG" ""
 	else
 		fail_cell 9 "$n: not run (source pins red or the stub is not in place)"

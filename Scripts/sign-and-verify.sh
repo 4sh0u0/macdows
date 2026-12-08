@@ -55,7 +55,7 @@ Env:
 Notarization is automatic, not opt-in: unless --offline is given, this script probes
 'xcrun notarytool history --keychain-profile $NOTARY_PROFILE' after signing. If the probe
 succeeds it notarizes and staples; the submission's wait polls the notary service for at
-most $NOTARY_WAIT_TIMEOUT, and the service goes on processing the submission after that.
+most $NOTARY_WAIT_TIMEOUT; if that limit is hit, the service keeps processing the submission.
 If the probe fails, which happens both when no credentials are stored under that profile and
 when the notary service cannot be reached, then:
   with --release     the script stops with a non-zero exit (a release must be notarized; add
