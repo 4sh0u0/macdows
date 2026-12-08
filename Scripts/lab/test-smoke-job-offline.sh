@@ -1584,7 +1584,8 @@ fi
 move_target_definition_reasons() { # <jobfile> <MOVE> <MOVE_TARGET> <TAG>
 	[ "$2" = '1' ] || return 0
 	[ -z "$3" ] || return 0
-	if ! printf '%s\n' "$4" | grep -qi 'about'; then
+	# No grep -q on a pipe: under pipefail it can exit early and SIGPIPE the left side, flipping the verdict.
+	if ! printf '%s\n' "$4" | grep -i 'about' >/dev/null; then
 		printf ' MOVE-with-an-empty-MOVE_TARGET-on-a-job-that-does-not-declare-the-About-row(TAG=[%s]);' "$4"
 	fi
 	if ! grep -qE '^[[:space:]]*(export )?MOVE_TARGET=' "$1"; then

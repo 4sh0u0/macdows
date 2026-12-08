@@ -401,7 +401,8 @@ for f in "${callers[@]}"; do
     # The link pattern itself may appear in these scripts ONLY as gen-notices.sh's `grep -oE`
     # link EXTRACTION for the SBOM's resolves[] (data, not a verdict). Any other line carrying it
     # -- a grep verdict, a `[[ =~ ]]`, a case pattern -- is a private rule-1 implementation (r3 N-1).
-    if grep -E 'FreeRDP/\(issues\|pull\)' "$REPO_ROOT/$f" | grep -vE '^[[:space:]]*#' | grep -vE 'grep -oE' | grep -q .; then one_impl=1; echo "  private rule-1 verdict in $f"; fi
+    # No grep -q on a pipe: under pipefail it can exit early and SIGPIPE the left side, flipping the verdict.
+    if grep -E 'FreeRDP/\(issues\|pull\)' "$REPO_ROOT/$f" | grep -vE '^[[:space:]]*#' | grep -vE 'grep -oE' | grep . >/dev/null; then one_impl=1; echo "  private rule-1 verdict in $f"; fi
 done
 if grep -qE 'FreeRDP/\(issues\|pull\)' "$REPO_ROOT/.github/workflows/tier1.yml"; then one_impl=1; echo "  private rule-1 grep in tier1.yml"; fi
 if [ "$one_impl" -eq 0 ]; then pass=$((pass + 1)); echo "  ok   build-freerdp.sh, check-patch-queue.sh and gen-notices.sh all call crdp_patch_record_ok; no private copy of the grep"; else fail=$((fail + 1)); echo "  FAIL rule 1 has more than one implementation"; fi
@@ -416,7 +417,7 @@ echo "== Tier 1 runs check-patch-queue.sh bare, so rule 5 cannot be switched off
 # grep -E with POSIX classes only, so GNU grep (ubuntu) and BSD grep (macOS) agree.
 cpq_lines="$(grep -n 'check-patch-queue\.sh' "$REPO_ROOT/.github/workflows/tier1.yml" | grep -vE '^[0-9]+:[[:space:]]*#' || true)"
 cpq_count="$(printf '%s\n' "$cpq_lines" | grep -c . || true)"
-if [ "$cpq_count" -eq 1 ] && printf '%s\n' "$cpq_lines" | grep -qE '^[0-9]+:[[:space:]]*\./Scripts/check-patch-queue\.sh[[:space:]]*$'; then
+if [ "$cpq_count" -eq 1 ] && printf '%s\n' "$cpq_lines" | grep -E '^[0-9]+:[[:space:]]*\./Scripts/check-patch-queue\.sh[[:space:]]*$' >/dev/null; then
     pass=$((pass + 1)); echo "  ok   tier1.yml calls ./Scripts/check-patch-queue.sh exactly once, with no argument (line ${cpq_lines%%:*})"
 else
     fail=$((fail + 1)); echo "  FAIL tier1.yml must call ./Scripts/check-patch-queue.sh exactly once with no argument; non-comment lines naming it: ${cpq_lines:-<none>}"
