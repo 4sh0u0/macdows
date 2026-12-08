@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # sign-and-verify.sh: codesign an app bundle (hardened runtime, inside-out: embedded
 # dylibs first, then the bundle itself), verify the signature, check for unexpected
-# dylib loads, then attempt notarization if credentials for it are available.
+# dylib loads, then notarize when the stored credentials can be read (with --release a failed
+# credentials probe is a hard failure; see the usage text).
 #
 # Default signing identity is the "Developer ID Application" certificate — override with
 # --identity or $CRDP_SIGN_IDENTITY for local Apple Development builds.
@@ -17,6 +18,10 @@ require_cmd plutil
 require_cmd /usr/libexec/PlistBuddy
 
 NOTARY_PROFILE="macdows"
+# How long `notarytool submit --wait` may poll before it gives up (notarytool(1): an integer
+# with an optional s, m or h suffix). When the limit is hit the notary service keeps
+# processing the submission.
+NOTARY_WAIT_TIMEOUT="30m"
 
 usage() {
 	cat <<EOF
@@ -41,19 +46,28 @@ Env:
             local Debug loop is unaffected.
             Deliberately an explicit declaration rather than something inferred from the
             bundle: macOS app bundles carry no trustworthy build-configuration marker
-            (a Debug and a Release Macdows.app have byte-identical Info.plists, verified),
-            and inferring it from the path — as an earlier version did, with
+            (App/project.yml gives Debug and Release different bundle identifiers, but a
+            bundle id says nothing about how the bundle was built or signed), and
+            inferring it from the path — as an earlier version did, with
             [[ \$APP_PATH == */Debug/* ]] — silently downgrades the check for a genuine
             Release artifact that merely happens to sit under a directory named Debug.
 
-Notarization is automatic, not opt-in: this script probes
-'xcrun notarytool history --keychain-profile $NOTARY_PROFILE' after signing. If that
-keychain profile exists (and --offline wasn't given), it notarizes and staples; if not,
-it prints one-time setup instructions and skips (exit 0 either way — a missing profile
-is not a failure). Exceptions: an app path under a /Debug/ products directory skips
-automatic notarization (local-iteration artifacts; set SIGN_AND_VERIFY_FORCE_NOTARIZE=1
-to override), and stapling only happens on an explicit 'status: Accepted' from the
-notary service — an Invalid submission is a hard failure, never stapled over.
+Notarization is automatic, not opt-in: unless --offline is given, this script probes
+'xcrun notarytool history --keychain-profile $NOTARY_PROFILE' after signing. If the probe
+succeeds it notarizes and staples; the submission's wait polls the notary service for at
+most $NOTARY_WAIT_TIMEOUT, and the service goes on processing the submission after that.
+If the probe fails, which happens both when no credentials are stored under that profile and
+when the notary service cannot be reached, then:
+  with --release     the script stops with a non-zero exit (a release must be notarized; add
+                     --offline for a rehearsal that is not notarized);
+  without --release  it prints a line starting "NOT NOTARIZED", one-time setup instructions,
+                     and exits 0.
+EXIT STATUS 0 DOES NOT MEAN NOTARIZED: --offline, the path exception below, and a failed probe
+without --release all exit 0 with nothing notarized.
+Exceptions: an app path under a /Debug/ products directory skips automatic notarization
+(local-iteration artifacts; set SIGN_AND_VERIFY_FORCE_NOTARIZE=1 to override), and stapling
+only happens on an explicit 'status: Accepted' from the notary service — an Invalid
+submission, or a wait that ran out of time, is a hard failure, never stapled over.
 EOF
 }
 
@@ -117,12 +131,13 @@ EXEC_NAME="$(defaults read "$INFO_PLIST" CFBundleExecutable 2>/dev/null || true)
 [ -n "$EXEC_NAME" ] || die "could not read CFBundleExecutable from $INFO_PLIST.plist"
 
 # --- Unified cleanup. Every temporary path this script creates comes from make_tmp_dir below
-# (the only mktemp call, used twice): a private root (the entitlements plists and the
-# notarization zip live under it) that is always removed, and the DYLD-check directory, which
-# is kept (with a pointer printed) if we're exiting non-zero, so its log/copy can be inspected
-# -- deleting diagnostic evidence on the exact path a failure message points at defeats the
-# point of printing that path. The DYLD-check copy of the app, if still running, is stopped
-# here too.
+# (the only mktemp call, used twice): a private root (the entitlements plists, the files that
+# take codesign's messages when it reads them, and the notarization zip live under it) that is
+# always removed, and the DYLD-check directory. That directory is removed as soon as the DYLD
+# load check has passed; until then it is kept (with a pointer printed) if we're exiting
+# non-zero, so its log/copy can be inspected -- deleting diagnostic evidence on the exact path a
+# failure message points at defeats the point of printing that path. The DYLD-check copy of the
+# app, if still running, is stopped here too.
 # Every variable the EXIT trap reads is initialised before the trap is installed: under bash 3.2
 # a trap that dies on an unbound variable would replace the real exit status.
 SV_NL=$'\n'
@@ -209,18 +224,48 @@ trap cleanup_on_exit EXIT
 
 # --- 0. Preserve any entitlements already on the bundle (e.g. from Xcode's own build-
 # time signing) across our re-sign. Behavior is unchanged when there are none. -------
-# `--entitlements -` (no colon) prints a human-readable debug dump ("[Dict] [Key] ...
+# `--entitlements -` without --xml prints a human-readable debug dump ("[Dict] [Key] ...
 # [Bool] true"), NOT a valid plist — feeding that back into `--entitlements <file>` at
-# sign time fails with "unrecognized blob type" / "invalid length in entitlement blob"
-# (found by actually round-tripping this against a real Xcode-built, hardened-runtime
-# app, which does carry a default entitlement). The colon-prefixed form
-# (`--entitlements :file`) is the one that writes real, re-signable XML — still
-# necessary here despite codesign's own deprecation warning on that syntax; there is no
-# non-deprecated equivalent that produces valid signing input on this macOS version.
+# sign time fails with "unrecognized blob type" / "invalid length in entitlement blob".
+# `--entitlements - --xml` writes an XML property list to stdout instead. Measured on
+# macOS 27.3 (codesign-135.40.5): it is byte-identical to what the deprecated
+# colon-prefixed destination wrote, and a bundle re-signed with it under
+# `--options runtime` verifies. An empty result means the bundle carries no entitlements.
+# A failed read stops the script, except when a line of codesign's message ends in
+# ": code object is not signed at all" (the bundle then has no entitlements to
+# preserve): one such line is enough, and the other lines of that message are not looked
+# at. That wording was read on macOS 27.3, not on other versions.
+# A non-empty result goes on only when entitlements_dict_ok accepts it (below); otherwise
+# the script stops here, before anything is signed.
+# entitlements_dict_ok <file>: succeeds only when plutil -lint accepts the file, the file has
+# a character that is not white space, and its root is a dictionary. plutil reads a file of
+# white space alone as an empty dictionary, hence the second test; the third reads the fourth
+# line of PlistBuddy's XML print, the root element (measured on macOS 27.3). Any tool that
+# fails makes it fail.
+entitlements_dict_ok() {
+	local root
+	plutil -lint -s "$1" >/dev/null 2>&1 || return 1
+	grep -q '[^[:space:]]' "$1" || return 1
+	root="$(/usr/libexec/PlistBuddy -x -c Print "$1" 2>/dev/null | sed -n '4p')" || return 1
+	[ "$root" = "<dict>" ] || [ "$root" = "<dict/>" ]
+}
+
 make_tmp_dir macdows-sign
 SV_TMP_ROOT="$MADE_DIR"
 ENTITLEMENTS_FILE="$SV_TMP_ROOT/entitlements.plist"
-if codesign -d --entitlements ":$ENTITLEMENTS_FILE" "$APP_PATH" >/dev/null 2>&1 && [ -s "$ENTITLEMENTS_FILE" ]; then
+ENTITLEMENTS_READ_ERR="$SV_TMP_ROOT/entitlements-read.err"
+ENTITLEMENTS_READ_RC=0
+codesign -d --entitlements - --xml "$APP_PATH" >"$ENTITLEMENTS_FILE" 2>"$ENTITLEMENTS_READ_ERR" || ENTITLEMENTS_READ_RC=$?
+if [ "$ENTITLEMENTS_READ_RC" -ne 0 ]; then
+	if grep -qE ': code object is not signed at all$' "$ENTITLEMENTS_READ_ERR"; then
+		log "$APP_PATH is not signed yet, so it carries no entitlements to preserve"
+		ENTITLEMENTS_FILE=""
+	else
+		die "could not read the entitlements on $APP_PATH before signing (codesign exit $ENTITLEMENTS_READ_RC): $(grep -v '^Executable=' "$ENTITLEMENTS_READ_ERR" || true)"
+	fi
+elif [ -s "$ENTITLEMENTS_FILE" ]; then
+	entitlements_dict_ok "$ENTITLEMENTS_FILE" \
+		|| die "the entitlements read from $APP_PATH before signing are not a property list with a dictionary at its root (plutil -lint rejects them, they are only white space, the root is of another type, or a tool reading them failed); nothing has been signed"
 	log "Preserving existing entitlements from $APP_PATH ($ENTITLEMENTS_FILE)"
 else
 	ENTITLEMENTS_FILE=""
@@ -280,16 +325,34 @@ log "Signature verification: OK"
 # direction that matters: a genuine Release artifact staged, copied, or archived under any
 # directory whose name happens to contain "Debug" would silently downgrade the only check
 # standing between a debugger entitlement and a shipped build. There is no trustworthy
-# in-bundle alternative either — a Debug and a Release Macdows.app have byte-identical
-# Info.plists (verified by diffing them), and the Debug-only Contents/MacOS/*.debug.dylib
+# in-bundle alternative either — the two configurations' Info.plists differ in the bundle
+# identifier App/project.yml gives each, which does not say how a bundle was built or
+# signed, and the Debug-only Contents/MacOS/*.debug.dylib
 # is an artifact of the ENABLE_DEBUG_DYLIB build setting rather than of the configuration,
 # so it can be toggled independently and is not a sound signal. Declaring the intent at the
 # call site is the only honest option: it fails closed for anyone who says --release, and
 # leaves the default lenient so routine local signing is unaffected.
+#
+# The read fails closed: the bundle was signed by this script and verified just above, so a
+# read that fails, or a non-empty result that entitlements_dict_ok does not accept, stops
+# the script (with or without --release) instead of passing as "no entitlements". An empty
+# result means none.
 GTA_ENTITLEMENT="com.apple.security.get-task-allow"
 GTA_PLIST="$SV_TMP_ROOT/gta-check.plist"
+GTA_READ_ERR="$SV_TMP_ROOT/gta-read.err"
+GTA_READ_RC=0
 HAS_GET_TASK_ALLOW=0
-if codesign -d --entitlements ":$GTA_PLIST" "$APP_PATH" >/dev/null 2>&1 && [ -s "$GTA_PLIST" ]; then
+codesign -d --entitlements - --xml "$APP_PATH" >"$GTA_PLIST" 2>"$GTA_READ_ERR" || GTA_READ_RC=$?
+if [ "$GTA_READ_RC" -ne 0 ]; then
+	die "could not read the entitlements back from the signed $APP_PATH (codesign exit $GTA_READ_RC), so the $GTA_ENTITLEMENT check cannot be made: $(grep -v '^Executable=' "$GTA_READ_ERR" || true)"
+fi
+if [ -s "$GTA_PLIST" ]; then
+	entitlements_dict_ok "$GTA_PLIST" \
+		|| die "the entitlements read from $APP_PATH after signing are not a property list with a dictionary at its root (plutil -lint rejects them, they are only white space, the root is of another type, or a tool reading them failed), so the $GTA_ENTITLEMENT check cannot be made"
+	# The shape check above and the key test below read the file separately, so they need not
+	# see the same content. The file sits in this script's private temporary directory (made
+	# by mktemp -d, mode 0700); a process of the same user that can write there or change PATH
+	# can replace it between the reads, and the script does not guard against that.
 	if /usr/libexec/PlistBuddy -c "Print :$GTA_ENTITLEMENT" "$GTA_PLIST" >/dev/null 2>&1; then
 		HAS_GET_TASK_ALLOW=1
 	fi
@@ -378,8 +441,12 @@ if [ -n "$UNEXPECTED" ]; then
 	die "sign-and-verify.sh: unexpected loads detected — see above (full log: $LOG_FILE)"
 fi
 log "No unexpected loads detected (DYLD_PRINT_LIBRARIES clean, ${DYLIB_COUNT} dylib(s) checked)"
+# The check passed: its copy carries allow-dyld-environment-variables and is not needed any more,
+# so it is not left behind if a later step (notarization) fails.
+remove_own_dir "$CHECK_DIR" macdows-dyld-check
+CHECK_DIR=""
 
-# --- 6. Notarization (automatic if credentials are stored, otherwise skipped) --------
+# --- 6. Notarization (automatic when the credentials probe succeeds; see the usage text) --
 notarize() {
 	local zip_path
 	zip_path="$SV_TMP_ROOT/$(basename "$APP_PATH" .app).zip"
@@ -389,8 +456,8 @@ notarize() {
 
 	log "Submitting to the Apple notary service (keychain profile: $NOTARY_PROFILE, this can take a few minutes)"
 	local submit_out
-	if ! submit_out="$(xcrun notarytool submit "$zip_path" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1 | tee /dev/stderr)"; then
-		die "notarytool submit failed — see output above (xcrun notarytool log <submission-id> --keychain-profile $NOTARY_PROFILE for the full report)"
+	if ! submit_out="$(xcrun notarytool submit "$zip_path" --keychain-profile "$NOTARY_PROFILE" --wait --timeout "$NOTARY_WAIT_TIMEOUT" 2>&1 | tee /dev/stderr)"; then
+		die "notarytool submit failed — see output above (xcrun notarytool log <submission-id> --keychain-profile $NOTARY_PROFILE for the full report). If the wait ran out of time ($NOTARY_WAIT_TIMEOUT), that is not a rejection: the notary service is still processing the submission."
 	fi
 
 	# notarytool's --wait exit code alone is not a trustworthy Accepted signal — gate the
@@ -401,7 +468,7 @@ notarize() {
 	# short string like this today, but the repo's rule is that no pipeline decides a gate
 	# with -q, precisely so nobody has to re-derive "is this one short enough to be safe?".
 	if ! printf '%s' "$submit_out" | grep -c 'status: Accepted' >/dev/null; then
-		die "notarization did not reach 'Accepted' — NOT stapling. Inspect: xcrun notarytool log <submission-id> --keychain-profile $NOTARY_PROFILE"
+		die "notarization did not reach 'Accepted' — NOT stapling. Inspect: xcrun notarytool log <submission-id> --keychain-profile $NOTARY_PROFILE. If the wait ran out of time ($NOTARY_WAIT_TIMEOUT) while the status was still in progress, that is not a rejection: the notary service is still processing the submission."
 	fi
 
 	log "Stapling notarization ticket to $APP_PATH"
@@ -431,8 +498,10 @@ else
 	log "Checking for stored notarization credentials (keychain profile: $NOTARY_PROFILE)"
 	if xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1; then
 		notarize
+	elif [ "$RELEASE" -eq 1 ]; then
+		die "--release requires notarization, but the credentials probe 'xcrun notarytool history --keychain-profile $NOTARY_PROFILE' failed. A failed probe does not tell missing stored credentials apart from a notary service that cannot be reached. Store the credentials (xcrun notarytool store-credentials $NOTARY_PROFILE ...) and check the network, or, for a rehearsal that is not notarized, add --offline."
 	else
-		log "No stored notarization credentials for profile '$NOTARY_PROFILE' — skipping notarization (not a failure)."
+		log "NOT NOTARIZED: the credentials probe for profile '$NOTARY_PROFILE' failed (no stored credentials, or the notary service could not be reached), so notarization was skipped. This run exits 0 without notarizing; with --release this is a hard failure."
 		log "To enable it, run once (interactive, needs an app-specific password from appleid.apple.com):"
 		log "  xcrun notarytool store-credentials $NOTARY_PROFILE --apple-id <apple-id> --team-id XTCC8DPHBX --password <app-specific-password>"
 	fi
