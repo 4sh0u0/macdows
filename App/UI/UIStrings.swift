@@ -168,6 +168,12 @@ enum UIStrings {
         String(format: Bundle.main.localizedString(forKey: "cf_title", value: "Verify the identity of %@", table: nil), host)
     }
     static var firstBody: String { String(localized: "cf_body", defaultValue: "This is the first connection to this host. Compare the fingerprint below with the one the host shows for its Remote Desktop certificate before you trust it.", comment: "Certificate sheet, first use: body") }
+    /// ADR-0027 D-1: who connects where, on the first-use sheet. An empty user name shows as "—".
+    static func firstAccount(userName: String, address: String, port: Int) -> String {
+        String(format: Bundle.main.localizedString(forKey: "cf_acct", value: "Connecting as %1$@ to %2$@ on port %3$d.", table: nil),
+               userName.isEmpty ? "—" : userName, address, Int32(clamping: port))
+    }
+    static var firstPasswordAfterTrust: String { String(localized: "cf_pw_after", defaultValue: "Your password is sent only after you trust this certificate.", comment: "Certificate sheet, first use: when the password is sent") }
     static var firstCheck: String { String(localized: "cf_check", defaultValue: "I compared this fingerprint on the host and it matches", comment: "Certificate sheet, first use: checkbox") }
     static func changedTitle(_ host: String) -> String {
         String(format: Bundle.main.localizedString(forKey: "cc_title", value: "The certificate of %@ has changed", table: nil), host)

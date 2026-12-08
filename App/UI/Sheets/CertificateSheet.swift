@@ -4,7 +4,9 @@ import MacdowsCore
 /// UI-1 spec §4.4 / §5.2, ADR-0024 D-5 / D-3′: the certificate sheet in its three variants.
 ///
 ///  - first use: Trust and Pin is the default button but stays disabled until `cf_check` is ticked;
-///    Cancel (Esc) = do not connect, do not pin.
+///    Cancel (Esc) = do not connect, do not pin. Under the body, the user name, address and port
+///    of this connection (`cf_acct`) and a line saying the password is sent only after trust
+///    (`cf_pw_after`, ADR-0027 D-1). The other two variants carry neither line.
 ///  - changed: Cancel is the DEFAULT button (Return and Esc both cancel); Replace Pin and Connect has
 ///    no key equivalent and stays disabled until `cc_check` is ticked. The connection was already
 ///    refused before this sheet appeared. The old value is the pin, the preset, or "missing" (pin
@@ -31,7 +33,7 @@ final class CertificateSheet: NSObject {
     let checkBox: NSButton?
     private var completion: ((Bool) -> Void)?
 
-    init(variant: Variant, hostTitle: String, address: String) {
+    init(variant: Variant, hostTitle: String, address: String, port: UInt16, userName: String) {
         self.variant = variant
         var views: [NSView] = []
         let header: NSStackView
@@ -49,6 +51,8 @@ final class CertificateSheet: NSObject {
         case .firstUse(let presented, let subject, let issuer):
             header = iconHeader("checkmark.shield", tint: .controlAccentColor, title: UIStrings.firstTitle(hostTitle))
             views = [header, SheetLayout.body(UIStrings.firstBody, secondary: true),
+                     SheetLayout.body(UIStrings.firstAccount(userName: userName, address: address, port: Int(port))),
+                     SheetLayout.body(UIStrings.firstPasswordAfterTrust, secondary: true),
                      SheetLayout.grid([
                         [SheetLayout.label(UIStrings.certHost), SheetLayout.value(address)],
                         [SheetLayout.label(UIStrings.certIssuedTo), SheetLayout.value(subject)],

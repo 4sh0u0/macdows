@@ -98,6 +98,25 @@ struct PinRotationTests {
         #expect(store.records[presetOnly] == PinRecord(expected: b))
     }
 
+    @Test("ADR-0027 D-3: clearPin clears one host's pin, keeps its preset, says whether a pin was there, and leaves other hosts alone")
+    func clearPinOneHost() throws {
+        let store = InMemoryPinStore()
+        let other = HostID(), presetOnly = HostID()
+        store.seed(PinRecord(sha256: a, expected: b, pinnedAt: Date(), source: .replaced, previous: b), for: host)
+        store.seed(PinRecord(sha256: b, source: .trusted), for: other)
+        store.seed(PinRecord(expected: a), for: presetOnly)
+        #expect(try store.clearPin(for: host, displayName: "PC"))
+        #expect(store.records[host] == PinRecord(expected: b))
+        #expect(store.records[other] == PinRecord(sha256: b, source: .trusted))
+        #expect(try store.clearPin(for: presetOnly, displayName: "PC") == false)
+        #expect(store.records[presetOnly] == PinRecord(expected: a))
+        #expect(try store.clearPin(for: HostID(), displayName: "PC") == false, "no item: nothing to clear")
+        store.unreadable = [other]
+        #expect(throws: PinStoreError.self) { _ = try store.clearPin(for: other, displayName: "PC") }
+        store.unreadable = []
+        #expect(store.records[other] == PinRecord(sha256: b, source: .trusted))
+    }
+
     @Test("the pin read result feeds the decision table without turning a failure into 'no pin'")
     func decisionInput() {
         #expect(PinReadResult.missing.decisionInput == .missing)

@@ -11,7 +11,7 @@ struct CertificateSheetTests {
     @Test("first use: Trust and Pin is the default button and stays disabled until cf_check is ticked; Esc is Cancel")
     func firstUse() throws {
         let sheet = CertificateSheet(variant: .firstUse(presented: TestFingerprints.a, subject: "CN=pc", issuer: "CN=pc"),
-                                     hostTitle: "Office PC", address: "workstation.example")
+                                     hostTitle: "Office PC", address: "workstation.example", port: 3389, userName: "user")
         let box = try #require(sheet.checkBox)
         #expect(sheet.confirmButton.title == UIStrings.trust)
         #expect(sheet.confirmButton.keyEquivalent == "\r")
@@ -28,7 +28,7 @@ struct CertificateSheetTests {
     func changed() throws {
         for (old, source) in [(TestFingerprints.a, CertificateDecision.OldSource.pin), (TestFingerprints.a, .preset)] as [(CertificateFingerprint?, CertificateDecision.OldSource)] + [(nil, .lost)] {
             let sheet = CertificateSheet(variant: .changed(old: old, oldSource: source, presented: TestFingerprints.b, subject: "CN=pc", issuer: "CN=pc"),
-                                         hostTitle: "Office PC", address: "workstation.example")
+                                         hostTitle: "Office PC", address: "workstation.example", port: 3389, userName: "user")
             let cancel = try #require(sheet.cancelButton)
             #expect(cancel.keyEquivalent == "\r")
             #expect(sheet.window.defaultButtonCell === cancel.cell)
@@ -44,11 +44,68 @@ struct CertificateSheetTests {
     @Test("details: read-only, Done only")
     func details() {
         let sheet = CertificateSheet(variant: .details(pinned: TestFingerprints.a, pinnedAt: Date(), subject: nil, issuer: nil),
-                                     hostTitle: "Office PC", address: "workstation.example")
+                                     hostTitle: "Office PC", address: "workstation.example", port: 3389, userName: "user")
         #expect(sheet.checkBox == nil)
         #expect(sheet.cancelButton == nil)
         #expect(sheet.confirmButton.title == UIStrings.done)
         #expect(sheet.confirmButton.isEnabled)
+    }
+
+    /// Every string a text field in the sheet's window shows.
+    private static func texts(in sheet: CertificateSheet) -> [String] {
+        var found: [String] = []
+        func walk(_ view: NSView) {
+            if let field = view as? NSTextField { found.append(field.stringValue) }
+            view.subviews.forEach(walk)
+        }
+        if let content = sheet.window.contentView { walk(content) }
+        return found
+    }
+
+    @Test("ADR-0027 D-1: first use shows the account line (user name, address, port) and the password line")
+    func firstUseShowsTheAccountLine() {
+        let sheet = CertificateSheet(variant: .firstUse(presented: TestFingerprints.a, subject: "CN=pc", issuer: "CN=pc"),
+                                     hostTitle: "Office PC", address: "workstation.example", port: 33890, userName: "alice")
+        let texts = Self.texts(in: sheet)
+        let account = UIStrings.firstAccount(userName: "alice", address: "workstation.example", port: 33890)
+        #expect(texts.filter { $0 == account }.count == 1, "\(texts)")
+        #expect(account.contains("alice") && account.contains("workstation.example") && account.contains("33890"))
+        #expect(texts.filter { $0 == UIStrings.firstPasswordAfterTrust }.count == 1, "\(texts)")
+        let empty = CertificateSheet(variant: .firstUse(presented: TestFingerprints.a, subject: "CN=pc", issuer: "CN=pc"),
+                                     hostTitle: "Office PC", address: "workstation.example", port: 3389, userName: "")
+        #expect(Self.texts(in: empty).contains(UIStrings.firstAccount(userName: "", address: "workstation.example", port: 3389)))
+        #expect(UIStrings.firstAccount(userName: "", address: "h", port: 3389).contains("—"), "an empty user name shows as a dash")
+    }
+
+    @Test("ADR-0027 D-1: the port is a plain number with no grouping separator (3389, 33890)")
+    func accountLinePortHasNoGrouping() {
+        let low = UIStrings.firstAccount(userName: "u", address: "h", port: 3389)
+        let high = UIStrings.firstAccount(userName: "u", address: "h", port: 33890)
+        #expect(low.contains(" 3389") && !low.contains("3,389") && !low.contains("3.389") && !low.contains("3 389"))
+        #expect(high.contains(" 33890") && !high.contains("33,890") && !high.contains("33.890") && !high.contains("33 890"))
+    }
+
+    @Test("gate r1 m-1: with the en default value the account line reads user name, address, port in that order")
+    func accountLineEnglishSentence() {
+        #expect(UIStrings.firstAccount(userName: "alice", address: "workstation.example", port: 33890)
+                == "Connecting as alice to workstation.example on port 33890.")
+    }
+
+    @Test("ADR-0027 D-3 ②: the changed and details sheets carry no account line and no password line")
+    func changedAndDetailsCarryNoAccountLine() {
+        let variants: [CertificateSheet.Variant] = [
+            .changed(old: TestFingerprints.a, oldSource: .pin, presented: TestFingerprints.b, subject: "CN=pc", issuer: "CN=pc"),
+            .changed(old: TestFingerprints.a, oldSource: .preset, presented: TestFingerprints.b, subject: "CN=pc", issuer: "CN=pc"),
+            .changed(old: nil, oldSource: .lost, presented: TestFingerprints.b, subject: "CN=pc", issuer: "CN=pc"),
+            .details(pinned: TestFingerprints.a, pinnedAt: Date(), subject: "CN=pc", issuer: "CN=pc"),
+        ]
+        for variant in variants {
+            let sheet = CertificateSheet(variant: variant, hostTitle: "Office PC", address: "workstation.example", port: 33890, userName: "alice")
+            let texts = Self.texts(in: sheet)
+            #expect(!texts.contains(UIStrings.firstAccount(userName: "alice", address: "workstation.example", port: 33890)), "\(variant)")
+            #expect(!texts.contains(UIStrings.firstPasswordAfterTrust), "\(variant)")
+            #expect(!texts.contains { $0.contains("alice") || $0.contains("33890") }, "\(variant)")
+        }
     }
 }
 
@@ -83,6 +140,29 @@ struct PasswordAndEditorTests {
         #expect(CertificateFingerprint.parse(sheet.presetField.stringValue) == .success(TestFingerprints.a))
         let unreadable = HostEditorSheet(mode: .edit(record), presetState: .unavailable)
         #expect(!unreadable.presetField.isEnabled)
+    }
+
+    @Test("ADR-0027 D-3: Save in edit mode asks for the pin to be cleared only when the address or the port changed")
+    func saveClearsThePinOnlyOnAddressOrPortChange() throws {
+        let record = HostRecord(displayName: "Office PC", address: "workstation.example", userName: "user", remembersPassword: true)
+        func outcome(_ edit: (HostEditorSheet) -> Void) throws -> HostEditorSheet.Outcome {
+            let sheet = HostEditorSheet(mode: .edit(record), presetState: .loaded(nil))
+            edit(sheet)
+            return try #require(sheet.makeOutcome())
+        }
+        #expect(try outcome { _ in }.changes.clearPin == false, "nothing changed")
+        #expect(try outcome { $0.addressField.stringValue = "other.example" }.changes.clearPin, "address")
+        #expect(try outcome { $0.addressField.stringValue = "Workstation.example" }.changes.clearPin, "a change of case counts")
+        #expect(try outcome { $0.addressField.stringValue = "  workstation.example " }.changes.clearPin == false, "surrounding spaces do not")
+        #expect(try outcome { $0.portField.stringValue = "3390" }.changes.clearPin, "port")
+        #expect(try outcome { $0.portField.stringValue = "03389" }.changes.clearPin == false, "the port is compared by value")
+        #expect(try outcome { $0.userField.stringValue = "someone" }.changes.clearPin == false, "user name only")
+        #expect(try outcome { $0.passwordField.stringValue = "pw" }.changes.clearPin == false, "password only")
+        #expect(try outcome { $0.nameField.stringValue = "Renamed" }.changes.clearPin == false, "name only")
+        #expect(try outcome { $0.presetField.stringValue = TestFingerprints.b.displayString }.changes.clearPin == false, "preset only")
+        let new = HostEditorSheet(mode: .new, presetState: .loaded(nil))
+        new.addressField.stringValue = "workstation.example"
+        #expect(try #require(new.makeOutcome()).changes.clearPin == false, "a new host has no pin to clear")
     }
 
     @Test("Host Editor validation: address required, port range, preset 32 bytes, SHA-1 refused with its own message")
@@ -329,6 +409,32 @@ struct MainWindowControllerTests {
         #expect(controller.selectedHostID == second.id)
     }
 
+    /// Source pin, gate r1 I-3. In `MainWindowController.swift` with `//` comments removed and
+    /// white space folded, ` CertificateSheet(` (with the space before it, so `presentCertificateSheet(`
+    /// is not counted) occurs once; within its argument list (up to the
+    /// matching `)`), `port: record.port` and `userName: record.userName` each occur once. A text
+    /// pin: it does not show the sheet. Not held: a `record` rebound to another value before the
+    /// call, a `CertificateSheet` built in another file, a counted substring that is followed by a
+    /// further rewrite of the argument (for example `port: record.port &+ 1`), and anything after a
+    /// `//` inside a string literal on the same line (the cut is per line, as in
+    /// `uiSheetSourceCode`). The pin is sensitive to white space and to the argument order and
+    /// names: an equivalent rewrite can turn it red without a behaviour change.
+    @Test("gate r1 I-3: the certificate sheet is built with the record's own port and user name (source pin)")
+    func certificateSheetTakesTheRecordsPortAndUser() throws {
+        let code = try uiSheetSourceCode("App/UI/Main/MainWindowController.swift")
+        #expect(code.components(separatedBy: " CertificateSheet(").count - 1 == 1)
+        let start = try #require(code.range(of: " CertificateSheet("))
+        var depth = 1, end = start.upperBound
+        while end < code.endIndex, depth > 0 {
+            if code[end] == "(" { depth += 1 } else if code[end] == ")" { depth -= 1 }
+            end = code.index(after: end)
+        }
+        #expect(depth == 0)
+        let arguments = String(code[start.upperBound..<end])
+        #expect(arguments.components(separatedBy: "port: record.port").count - 1 == 1, "\(arguments)")
+        #expect(arguments.components(separatedBy: "userName: record.userName").count - 1 == 1, "\(arguments)")
+    }
+
     @Test("banners stack by id; the same id replaces its banner")
     func banners() {
         let controller = Self.controller(records: [])
@@ -341,4 +447,16 @@ struct MainWindowControllerTests {
         controller.clearBanners()
         #expect(controller.bannerIDs.isEmpty)
     }
+}
+
+/// An App source file with `//` comments removed and white space folded (source-shape pins).
+/// Everything after the first `//` on a line is cut, including a `//` inside a string literal.
+private func uiSheetSourceCode(_ relative: String) throws -> String {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let text = try String(contentsOf: root.appendingPathComponent(relative), encoding: .utf8)
+    let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { line -> Substring in
+        guard let marker = line.range(of: "//") else { return line }
+        return line[line.startIndex..<marker.lowerBound]
+    }
+    return lines.joined(separator: " ").split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
 }

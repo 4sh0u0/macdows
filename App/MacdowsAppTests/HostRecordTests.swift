@@ -140,6 +140,147 @@ struct HostActionsTests {
         #expect(pins.records[host]?.expected == TestFingerprints.b)
     }
 
+    @Test("ADR-0027 D-3: an address or port change clears the pin and keeps the preset; with no preset the item is deleted")
+    func editorClearPinKeepsPreset() {
+        let pins = InMemoryPinStore()
+        let actions = HostActions(credentials: InMemoryCredentialStore(), pins: pins)
+        let withPreset = HostID()
+        pins.seed(PinRecord(sha256: TestFingerprints.a, expected: TestFingerprints.b, pinnedAt: Date(), source: .trusted,
+                            subject: "CN=pc", issuer: "CN=pc", previous: TestFingerprints.c), for: withPreset)
+        #expect(actions.applyEditorChanges(.init(host: withPreset, displayName: "PC", newPassword: nil, remember: true,
+                                                 expected: nil, clearPin: true)).isEmpty)
+        #expect(pins.records[withPreset] == PinRecord(expected: TestFingerprints.b))
+        #expect(pins.deleteCount == 0, "an item that still holds a preset is rewritten, not deleted")
+
+        let pinOnly = HostID()
+        pins.seed(PinRecord(sha256: TestFingerprints.a, source: .trusted), for: pinOnly)
+        #expect(actions.applyEditorChanges(.init(host: pinOnly, displayName: "PC", newPassword: nil, remember: true,
+                                                 expected: nil, clearPin: true)).isEmpty)
+        #expect(pins.records[pinOnly] == nil)
+        #expect(pins.deleteCount == 1)
+    }
+
+    @Test("ADR-0027 D-3: without clearPin a Save leaves the pin alone")
+    func editorWithoutClearPinKeepsThePin() {
+        let pins = InMemoryPinStore()
+        let host = HostID()
+        pins.seed(PinRecord(sha256: TestFingerprints.a, source: .trusted), for: host)
+        let actions = HostActions(credentials: InMemoryCredentialStore(), pins: pins)
+        #expect(actions.applyEditorChanges(.init(host: host, displayName: "PC", newPassword: nil, remember: true, expected: nil)).isEmpty)
+        #expect(pins.records[host] == PinRecord(sha256: TestFingerprints.a, source: .trusted))
+        #expect(pins.writeCount == 0 && pins.deleteCount == 0)
+    }
+
+    @Test("ADR-0027 D-3: a failed clear is reported in pinStatus and the item stays as it was")
+    func editorFailedClearIsReported() {
+        let pins = InMemoryPinStore()
+        let actions = HostActions(credentials: InMemoryCredentialStore(), pins: pins)
+        let unreadable = HostID()
+        pins.seed(PinRecord(sha256: TestFingerprints.a, expected: TestFingerprints.b), for: unreadable)
+        pins.unreadable = [unreadable]
+        let first = actions.applyEditorChanges(.init(host: unreadable, displayName: "PC", newPassword: nil, remember: true,
+                                                     expected: nil, clearPin: true))
+        #expect(first.pinStatus == -25308)
+        #expect(!first.isEmpty)
+        pins.unreadable = []
+        #expect(pins.records[unreadable] == PinRecord(sha256: TestFingerprints.a, expected: TestFingerprints.b))
+
+        let stuck = HostID()
+        pins.seed(PinRecord(sha256: TestFingerprints.a), for: stuck)
+        pins.deleteFailure = -25293
+        let second = actions.applyEditorChanges(.init(host: stuck, displayName: "PC", newPassword: nil, remember: true,
+                                                      expected: nil, clearPin: true))
+        #expect(second.pinStatus == -25293)
+        #expect(pins.records[stuck] == PinRecord(sha256: TestFingerprints.a))
+        #expect(pins.writeCount == 0)
+    }
+
+    @Test("ADR-0027 D-3: after a clear, an unpinned record plans the preset or first use; a record still saying pinned plans pin lost")
+    func decisionAfterClear() {
+        let pins = InMemoryPinStore()
+        let actions = HostActions(credentials: InMemoryCredentialStore(), pins: pins)
+        let withPreset = HostID(), pinOnly = HostID()
+        pins.seed(PinRecord(sha256: TestFingerprints.a, expected: TestFingerprints.b, source: .trusted), for: withPreset)
+        pins.seed(PinRecord(sha256: TestFingerprints.a, source: .trusted), for: pinOnly)
+        for host in [withPreset, pinOnly] {
+            #expect(actions.applyEditorChanges(.init(host: host, displayName: "PC", newPassword: nil, remember: true,
+                                                     expected: nil, clearPin: true)).isEmpty)
+        }
+        let preset = pins.read(for: withPreset).decisionInput
+        let missing = pins.read(for: pinOnly).decisionInput
+        #expect(CertificateDecision.plan(pin: preset, recordSaysPinned: false) == .connect(.preset(TestFingerprints.b)))
+        #expect(CertificateDecision.plan(pin: missing, recordSaysPinned: false) == .connect(.firstUse))
+        #expect(CertificateDecision.plan(pin: preset, recordSaysPinned: true) == .connect(.pinLost))
+        #expect(CertificateDecision.plan(pin: missing, recordSaysPinned: true) == .connect(.pinLost))
+    }
+
+    @Test("gate r1 I-1: one Save that both edits the preset and clears the pin stores the new preset, clears the pin, reports nothing")
+    func editorPresetEditAndClearInOneSave() {
+        let pins = InMemoryPinStore()
+        let host = HostID()
+        pins.seed(PinRecord(sha256: TestFingerprints.a, expected: TestFingerprints.b, source: .trusted), for: host)
+        let actions = HostActions(credentials: InMemoryCredentialStore(), pins: pins)
+        let failures = actions.applyEditorChanges(.init(host: host, displayName: "PC", newPassword: nil, remember: true,
+                                                        expected: .some(TestFingerprints.c), clearPin: true))
+        #expect(failures.isEmpty)
+        #expect(failures.pinStatus == nil && failures.presetStatus == nil)
+        #expect(pins.records[host] == PinRecord(expected: TestFingerprints.c))
+    }
+
+    @Test("gate r1 I-2: pinned after Save -- a successful clear unpins, a failed clear keeps pinned and is reported, no clear keeps it")
+    func pinnedAfterSaveCombinations() {
+        typealias A = HostActions
+        for was in [true, false] {
+            let cleared = A.pinnedAfterSave(wasPinned: was, clearPin: true, pinStatus: nil)
+            #expect(cleared.pinned == false && cleared.reportsFailure == false, "clear succeeded, was \(was)")
+            let failed = A.pinnedAfterSave(wasPinned: was, clearPin: true, pinStatus: -25308)
+            #expect(failed.pinned == was && failed.reportsFailure == true, "clear failed, was \(was)")
+            let untouched = A.pinnedAfterSave(wasPinned: was, clearPin: false, pinStatus: nil)
+            #expect(untouched.pinned == was && untouched.reportsFailure == false, "no clear, was \(was)")
+            let stray = A.pinnedAfterSave(wasPinned: was, clearPin: false, pinStatus: -25308)
+            #expect(stray.pinned == was && stray.reportsFailure == true, "no clear but a pin status, was \(was)")
+        }
+    }
+
+    /// Source pin, gate r1 I-2. Counts in `MainWindowController.swift` with `//` comments removed
+    /// and white space folded: the text `.pinned =` occurs once and `.pinned=` never, and that one
+    /// assignment is `record.pinned = pinAfterSave.pinned`; `pinAfterSave` is bound once, to the
+    /// call of `HostActions.pinnedAfterSave` with the record's own `pinned`, `changes.clearPin` and
+    /// `failures.pinStatus`; `failures.pinStatus` occurs only in that call; `failures` is bound once,
+    /// with `let`, to the keychain half's result, and `var failures` does not occur (gate r1 G4: a
+    /// `var` copy whose pinStatus is wiped before the call); `pinAfterSave` occurs three times (the
+    /// binding, the assignment, the error check); `setPinned(` and `\.pinned` do not occur; the text
+    /// `pinned: ` (with one space after the colon) occurs once (the details sheet's argument, so a
+    /// rebuilt record that writes `pinned: ` is counted; one that writes `pinned:` with no space
+    /// after the colon is not counted).
+    /// A text pin: it does not run the editor's completion. Not held: a write to `pinned` through a
+    /// spelling it does not count (a helper or extension in another file, a whole-record
+    /// replacement such as `record = ...` that does not write `pinned: `, or one that writes
+    /// `pinned:` with no space after the colon), a counted substring that
+    /// is followed by a further rewrite of the expression (for example `pinAfterSave.pinned && ...`),
+    /// an in-place change of `pinned` after the assignment (for example `record.pinned.toggle()`), a
+    /// second variable shadowing `failures` or `changes` in an inner scope, and anything the `//`
+    /// cut in `hostRecordCode` hides. The pin is sensitive to white space and to variable names: an
+    /// equivalent rewrite (a renamed `pinAfterSave`, or a change that alters the white space inside
+    /// the call after folding) turns it red without a behaviour change; a line break that folds to
+    /// the same single space does not turn it red.
+    @Test("ADR-0027 D-3 ruling (a): the editor's completion takes pinned only from HostActions.pinnedAfterSave (source pin)")
+    func pinnedOnlyFromPinnedAfterSave() throws {
+        let code = try hostRecordCode("App/UI/Main/MainWindowController.swift")
+        #expect(hostRecordOccurrences(of: ".pinned =", in: code) == 1)
+        #expect(hostRecordOccurrences(of: ".pinned=", in: code) == 0)
+        #expect(hostRecordOccurrences(of: "record.pinned = pinAfterSave.pinned", in: code) == 1)
+        #expect(hostRecordOccurrences(of: "let pinAfterSave = HostActions.pinnedAfterSave( wasPinned: record.pinned, clearPin: changes.clearPin, pinStatus: failures.pinStatus )", in: code) == 1)
+        #expect(hostRecordOccurrences(of: "pinAfterSave", in: code) == 3)
+        #expect(hostRecordOccurrences(of: "failures.pinStatus", in: code) == 1)
+        #expect(hostRecordOccurrences(of: "let failures = await KeychainQueue.run { actions.applyEditorChanges(changes) }", in: code) == 1)
+        #expect(hostRecordOccurrences(of: "failures =", in: code) == 1)
+        #expect(hostRecordOccurrences(of: "var failures", in: code) == 0)
+        #expect(hostRecordOccurrences(of: "setPinned(", in: code) == 0)
+        #expect(hostRecordOccurrences(of: "\\.pinned", in: code) == 0)
+        #expect(hostRecordOccurrences(of: "pinned: ", in: code) == 1)
+    }
+
     @MainActor
     @Test("Reset All Pins: presets kept, pins cleared, records unpinned (ADR-0024 D-6′ E-a)")
     func resetAllPins() async throws {
@@ -165,4 +306,21 @@ struct HostActionsTests {
                 "a failed save is not remembered")
         #expect(!A.remembersPassword(remember: false, typedPassword: true, wasRemembering: true, credentialFailed: false))
     }
+}
+
+/// An App source file with `//` comments removed and white space folded (source-shape pins).
+/// Limit (gate r1 m-4): everything after the first `//` on a line is cut, including a `//` inside
+/// a string literal, so text after such a literal on that line is not counted.
+private func hostRecordCode(_ relative: String) throws -> String {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let text = try String(contentsOf: root.appendingPathComponent(relative), encoding: .utf8)
+    let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { line -> Substring in
+        guard let marker = line.range(of: "//") else { return line }
+        return line[line.startIndex..<marker.lowerBound]
+    }
+    return lines.joined(separator: " ").split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+}
+
+private func hostRecordOccurrences(of needle: String, in code: String) -> Int {
+    code.components(separatedBy: needle).count - 1
 }

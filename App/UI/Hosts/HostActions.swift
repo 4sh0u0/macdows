@@ -47,17 +47,23 @@ struct HostActions: Sendable {
         var remember: Bool
         /// `.some(x)` = set the preset to x (nil clears it); `.none` = unchanged.
         var expected: CertificateFingerprint??
+        /// ADR-0027 D-3: Save changed the address or port, so the pin is to be cleared (the preset is kept).
+        var clearPin = false
     }
 
     struct EditorFailures: Error, Equatable {
         var credentialStatus: Int32?
         var presetStatus: Int32?
-        var isEmpty: Bool { credentialStatus == nil && presetStatus == nil }
+        /// The status of a failed pin clear (asked for by `clearPin`); nil when none failed.
+        var pinStatus: Int32?
+        var isEmpty: Bool { credentialStatus == nil && presetStatus == nil && pinStatus == nil }
     }
 
     /// Save, keychain half. Remember off deletes a saved password (UI-1 spec §5.1 ②); a new
     /// password with Remember on replaces it. The preset is written through `setExpected`, which
-    /// never touches the pin (§5.3). The typed password is wiped before this returns.
+    /// never touches the pin (§5.3). The pin is touched only when `clearPin` is set (ADR-0027
+    /// D-3: the address or port changed), through `PinStore.clearPin`, which keeps the preset.
+    /// The typed password is wiped before this returns.
     nonisolated func applyEditorChanges(_ changes: EditorChanges) -> EditorFailures {
         var failures = EditorFailures()
         defer { changes.newPassword?.wipe() }
@@ -85,6 +91,17 @@ struct HostActions: Sendable {
                 failures.presetStatus = -1
             }
         }
+        if changes.clearPin {
+            do {
+                _ = try pins.clearPin(for: changes.host, displayName: changes.displayName)
+            } catch let error as PinStoreError {
+                switch error {
+                case .unreadable(let status), .writeFailed(let status): failures.pinStatus = status
+                }
+            } catch {
+                failures.pinStatus = -1
+            }
+        }
         return failures
     }
 
@@ -104,6 +121,16 @@ struct HostActions: Sendable {
     static func remembersPassword(remember: Bool, typedPassword: Bool, wasRemembering: Bool, credentialFailed: Bool) -> Bool {
         guard remember, !credentialFailed else { return false }
         return typedPassword || wasRemembering
+    }
+
+    /// ADR-0027 D-3 ruling (a), gate r1 I-2: the record's `pinned` after an editor Save, and whether
+    /// the pin step is to be reported as failed. No clear asked for: `pinned` is kept. A clear that
+    /// succeeded (`pinStatus` nil): false, nothing reported. A clear that failed: kept as it was, and
+    /// reported. A `pinStatus` with no clear asked for (which `applyEditorChanges` does not produce)
+    /// keeps `pinned` and is reported.
+    static func pinnedAfterSave(wasPinned: Bool, clearPin: Bool, pinStatus: Int32?) -> (pinned: Bool, reportsFailure: Bool) {
+        guard clearPin else { return (wasPinned, pinStatus != nil) }
+        return pinStatus == nil ? (false, false) : (wasPinned, true)
     }
 
     /// The preset currently stored for a host, for the editor (nil on any failure: the field is

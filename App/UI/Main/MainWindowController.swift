@@ -205,7 +205,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
     func presentCertificateSheet(_ variant: CertificateSheet.Variant, for record: HostRecord,
                                  completion: @escaping (Bool) -> Void) {
         guard let window else { completion(false); return }
-        let sheet = CertificateSheet(variant: variant, hostTitle: record.title, address: record.address)
+        let sheet = CertificateSheet(variant: variant, hostTitle: record.title, address: record.address,
+                                     port: record.port, userName: record.userName)
         keep(sheet)
         showWindow(nil)
         sheet.begin(on: window) { [weak self, weak sheet] confirmed in
@@ -387,9 +388,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
                     remember: changes.remember, typedPassword: typedPassword, wasRemembering: wasRemembering,
                     credentialFailed: failures.credentialStatus != nil
                 )
+                // ADR-0027 D-3: `pinned` comes only from HostActions.pinnedAfterSave, which says
+                // unpinned only when the pin clear succeeded; a failed clear keeps `pinned` and is reported.
+                let pinAfterSave = HostActions.pinnedAfterSave(
+                    wasPinned: record.pinned, clearPin: changes.clearPin, pinStatus: failures.pinStatus
+                )
+                record.pinned = pinAfterSave.pinned
                 self.store.upsert(record)
                 self.select(record.id)
-                if !failures.isEmpty { self.showError(UIStrings.editorKeychainFailed) }
+                if !failures.isEmpty || pinAfterSave.reportsFailure { self.showError(UIStrings.editorKeychainFailed) }
             }
         }
     }

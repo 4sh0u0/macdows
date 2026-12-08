@@ -922,6 +922,29 @@
         }
       }
     },
+    "cf_acct" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecting as %1$@ to %2$@ on port %3$d."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ として %2$@ のポート %3$d に接続します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将以 %1$@ 的身份连接 %2$@ 的端口 %3$d。"
+          }
+        }
+      }
+    },
     "cf_bar_c" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1171,6 +1194,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "连接 %@ 失败"
+          }
+        }
+      }
+    },
+    "cf_pw_after" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your password is sent only after you trust this certificate."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パスワードは、この証明書を信頼した後にのみ送信されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有在你信任此证书之后，密码才会发出。"
           }
         }
       }
