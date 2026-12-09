@@ -36,6 +36,8 @@
  *        rdpsnd-check --av-probe graph|manual|selftest-*      (internal: the child process)
  * Exit:  0 PASS; 1 FAIL (the channel does not behave as recorded below); 2 ERROR (could not judge,
  *        including a failed CoreAudio device query).
+ *        With RDPSND_CHECK_TEST_NO_OUTPUT_DEVICE=1 a PASS still exits 0; Scripts/test-rdpsnd.sh, not
+ *        this tool, turns such a PASS into its exit 3. --av-probe (the child) has its own codes.
  */
 
 #include <dlfcn.h>

@@ -14,10 +14,10 @@
 #     that none of them was called. ditto and shasum
 #     are forwarded to /usr/bin, except in the cases that ask a stand-in to block (to deliver a
 #     signal at a known point), to pause before extracting, to ignore TERM until the suite lets it
-#     exit (case G-TERM-twice), or to zip a tampered copy: one whose Info.plist has other permission
-#     bits, one whose Contents/Resources directory has other permission bits, or one whose fake
-#     ticket file has other bytes (these differences pass codesign on the macOS this suite was
-#     written on, so only the script's read-back comparison can see them).
+#     exit (cases G-TERM-twice and G-HUP-twice), or to zip a tampered copy: one whose Info.plist
+#     has other permission bits, one whose Contents/Resources directory has other permission bits,
+#     or one whose fake ticket file has other bytes (these differences pass codesign on the macOS
+#     this suite was written on, so only the script's read-back comparison can see them).
 #     codesign is forwarded to /usr/bin, except that a case may have it print a given text for
 #     `codesign -dvvv` (that is how a Developer ID signature with a team and a stapled ticket is
 #     stood in for: no such signature is made here) or fail --verify on the extracted copy. mktemp
@@ -825,65 +825,77 @@ for how in bash32 shebang; do
 		check "$n: no temporary directory left behind" no_leftovers "$d"
 	done
 
-	# G-TERM-twice: the ditto -c stand-in does not exit on TERM; it only creates a file, then waits
-	# for the suite to let it exit. The suite sends TERM, waits for that file (the script is then
+	# G-TERM-twice and G-HUP-twice: the ditto -c stand-in does not exit on the TERM that the script
+	# sends it while cleaning up; it only creates a file, then waits for the suite to let it exit.
+	# The suite sends the signal (TERM or HUP) to the script, waits for that file (the script is then
 	# waiting for its ditto inside cleanup_on_exit), checks that the script is still running 1 s
-	# later, sends a second TERM, then lets the stand-in exit. The second TERM must not cut the
-	# cleanup short. The still-running check cannot turn red on correct code, which is waiting
-	# for its ditto at that point; a script that does not wait could in principle get past it only
-	# if it had not yet exited 1 s after the stand-in saw TERM.
-	d="$H/g-term-twice"
-	mkdir -p "$d/out" "$d/tmpparent" "$d/deaf"
-	app="$(make_app "$d" "$RELEASE_ID" 0.1.0 1)"
-	: >"$d/calls.log"
-	: >"$d/mktemp.log"
-	set +e
-	if [ "$how" = bash32 ]; then
-		TMPDIR="$d/tmpparent" PKG_STUB_DEAF_DITTO="$d/deaf" PKG_CALLS_LOG="$d/calls.log" PKG_MKTEMP_LOG="$d/mktemp.log" PATH="$STUBS:$PATH" \
-			/usr/bin/perl -e '$SIG{$_} = "DEFAULT" for qw(INT HUP TERM); exec { $ARGV[0] } @ARGV or exit 127' /bin/bash "$SUT" "$app" "$d/out" --offline >"$d/out.txt" 2>&1 &
-	else
-		TMPDIR="$d/tmpparent" PKG_STUB_DEAF_DITTO="$d/deaf" PKG_CALLS_LOG="$d/calls.log" PKG_MKTEMP_LOG="$d/mktemp.log" PATH="$STUBS:$PATH" \
-			/usr/bin/perl -e '$SIG{$_} = "DEFAULT" for qw(INT HUP TERM); exec { $ARGV[0] } @ARGV or exit 127' "$SUT" "$app" "$d/out" --offline >"$d/out.txt" 2>&1 &
-	fi
-	pid=$!
-	i=0
-	while [ ! -e "$d/deaf/started" ] && [ "$i" -lt 150 ]; do
-		sleep 0.2
-		i=$((i + 1))
+	# later, sends a second signal of the same kind, then lets the stand-in exit. The second signal
+	# must not cut the cleanup short; the exit status is that of the first signal (143 for TERM, 129
+	# for HUP). The still-running check cannot turn red on correct code, which is waiting for its
+	# ditto at that point; a script that does not wait could in principle get past it only if it had
+	# not yet exited 1 s after the stand-in saw TERM.
+	# INT is not in this loop. Measured with an INT version of this group (592 cases, all green
+	# against the unchanged script): with INT removed from the ignore line of cleanup_on_exit, 2 of
+	# its 9 cells were red for the script run through its shebang (bash 5.3.20 on that machine) and
+	# none for the script run by /bin/bash 3.2.57 (2 runs, one machine).
+	for gs in TERM HUP; do
+		case "$gs" in
+		TERM) want=143 saw="the stand-in saw the first TERM" ;;
+		HUP) want=129 saw="the stand-in saw a TERM from the script after the first HUP" ;;
+		esac
+		d="$H/g-$gs-twice"
+		mkdir -p "$d/out" "$d/tmpparent" "$d/deaf"
+		app="$(make_app "$d" "$RELEASE_ID" 0.1.0 1)"
+		: >"$d/calls.log"
+		: >"$d/mktemp.log"
+		set +e
+		if [ "$how" = bash32 ]; then
+			TMPDIR="$d/tmpparent" PKG_STUB_DEAF_DITTO="$d/deaf" PKG_CALLS_LOG="$d/calls.log" PKG_MKTEMP_LOG="$d/mktemp.log" PATH="$STUBS:$PATH" \
+				/usr/bin/perl -e '$SIG{$_} = "DEFAULT" for qw(INT HUP TERM); exec { $ARGV[0] } @ARGV or exit 127' /bin/bash "$SUT" "$app" "$d/out" --offline >"$d/out.txt" 2>&1 &
+		else
+			TMPDIR="$d/tmpparent" PKG_STUB_DEAF_DITTO="$d/deaf" PKG_CALLS_LOG="$d/calls.log" PKG_MKTEMP_LOG="$d/mktemp.log" PATH="$STUBS:$PATH" \
+				/usr/bin/perl -e '$SIG{$_} = "DEFAULT" for qw(INT HUP TERM); exec { $ARGV[0] } @ARGV or exit 127' "$SUT" "$app" "$d/out" --offline >"$d/out.txt" 2>&1 &
+		fi
+		pid=$!
+		i=0
+		while [ ! -e "$d/deaf/started" ] && [ "$i" -lt 150 ]; do
+			sleep 0.2
+			i=$((i + 1))
+		done
+		reached=0
+		[ -e "$d/deaf/started" ] && reached=1
+		kill "-$gs" "$pid" 2>/dev/null
+		i=0
+		while [ ! -e "$d/deaf/termed" ] && [ "$i" -lt 150 ]; do
+			sleep 0.2
+			i=$((i + 1))
+		done
+		termed=0
+		[ -e "$d/deaf/termed" ] && termed=1
+		sleep 1
+		still_running=0
+		kill -0 "$pid" 2>/dev/null && still_running=1
+		kill "-$gs" "$pid" 2>/dev/null
+		sleep 0.5
+		: >"$d/deaf/release"
+		wait "$pid"
+		rc=$?
+		sleep 1
+		set -e
+		n="$how G-$gs-twice a second $gs while the script waits for a ditto that ignores TERM"
+		check "$n: the stand-in was reached" [ "$reached" -eq 1 ]
+		check "$n: $saw" [ "$termed" -eq 1 ]
+		check "$n: the script was still running 1 s after that (waiting for its ditto)" [ "$still_running" -eq 1 ]
+		check "$n: exit status $want (got $rc)" [ "$rc" -eq "$want" ]
+		check "$n: no OK line" eval "! says '$d' 'package-app: OK'"
+		check "$n: output directory left empty" dir_empty "$d/out"
+		check "$n: no macdows-pkg.* entry in the script's TMPDIR afterwards" [ -z "$(/usr/bin/find "$d/tmpparent" -mindepth 1 -maxdepth 1 -name 'macdows-pkg.*')" ]
+		check "$n: no stand-in for a network tool was called" no_calls "$d"
+		check "$n: no temporary directory left behind" no_leftovers "$d"
 	done
-	reached=0
-	[ -e "$d/deaf/started" ] && reached=1
-	kill -TERM "$pid" 2>/dev/null
-	i=0
-	while [ ! -e "$d/deaf/termed" ] && [ "$i" -lt 150 ]; do
-		sleep 0.2
-		i=$((i + 1))
-	done
-	termed=0
-	[ -e "$d/deaf/termed" ] && termed=1
-	sleep 1
-	still_running=0
-	kill -0 "$pid" 2>/dev/null && still_running=1
-	kill -TERM "$pid" 2>/dev/null
-	sleep 0.5
-	: >"$d/deaf/release"
-	wait "$pid"
-	rc=$?
-	sleep 1
-	set -e
-	n="$how G-TERM-twice a second TERM while the script waits for a ditto that ignores TERM"
-	check "$n: the stand-in was reached" [ "$reached" -eq 1 ]
-	check "$n: the stand-in saw the first TERM" [ "$termed" -eq 1 ]
-	check "$n: the script was still running 1 s after that (waiting for its ditto)" [ "$still_running" -eq 1 ]
-	check "$n: exit status 143 (got $rc)" [ "$rc" -eq 143 ]
-	check "$n: no OK line" eval "! says '$d' 'package-app: OK'"
-	check "$n: output directory left empty" dir_empty "$d/out"
-	check "$n: no macdows-pkg.* entry in the script's TMPDIR afterwards" [ -z "$(/usr/bin/find "$d/tmpparent" -mindepth 1 -maxdepth 1 -name 'macdows-pkg.*')" ]
-	check "$n: no stand-in for a network tool was called" no_calls "$d"
-	check "$n: no temporary directory left behind" no_leftovers "$d"
 done
 
-EXPECTED_CASES=556
+EXPECTED_CASES=574
 echo
 TEST_COMPLETED=1
 if [ $((pass + fail)) -ne "$EXPECTED_CASES" ]; then

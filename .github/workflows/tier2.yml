@@ -209,7 +209,7 @@ jobs:
         # call and fail; the cases assert that none of them was called. It needs no FreeRDP
         # prefix. package-app.sh does not verify notarization: it is meant to run only after the
         # release gate (Scripts/sign-and-verify.sh --release, then notarization and stapling),
-        # and of the ticket it only checks that codesign reports one as stapled. 556 cases; a
+        # and of the ticket it only checks that codesign reports one as stapled. 574 cases; a
         # count that drops means a case stopped running, so the verdict line is matched
         # exactly, down to the system bash, as in the step above.
         timeout-minutes: 5
@@ -219,9 +219,9 @@ jobs:
           ./Scripts/test-package-app.sh | tee "$SUITE_LOG"
           LAST_LINE="$(tail -n1 "$SUITE_LOG")"
           case "$LAST_LINE" in
-            "test-package-app: PASS 556 cases, 0 failed (system bash 3.2."*")") ;;
+            "test-package-app: PASS 574 cases, 0 failed (system bash 3.2."*")") ;;
             *)
-              echo "::error::package-app suite: expected a final 'test-package-app: PASS 556 cases, 0 failed (system bash 3.2.x)' line; got '${LAST_LINE}' -- see the log above."
+              echo "::error::package-app suite: expected a final 'test-package-app: PASS 574 cases, 0 failed (system bash 3.2.x)' line; got '${LAST_LINE}' -- see the log above."
               exit 1
               ;;
           esac
@@ -516,7 +516,8 @@ jobs:
         #
         # Placed last, after the Debug build and every test step, so a red here cannot hide the
         # result of a step that ran before it. The cost of that placement: the three actions/cache
-        # steps above are pinned to v4.3.0, whose action.yml (read at that commit) saves the
+        # steps above are pinned to the commit 0057852bfaa8 (their uses: lines name it; v4.3.0
+        # is in a trailing comment), whose action.yml (read at that commit) saves the
         # cache in a post step with the condition success(), so a red step anywhere in the job,
         # this one included, means that run saves no cache. The FreeRDP prefix and the generated
         # project are the ones Bootstrap made; the FreeRDP prebuild scripts of the Macdows and
@@ -551,8 +552,8 @@ jobs:
           echo "app=$APP" >>"$GITHUB_OUTPUT"
 
       - name: Release product check (bundle id, version, build number, no get-task-allow)
-        # Reads the product the previous step built and compares it with App/project.yml, which is
-        # the one place the expected values are written: `xcodegen dump --type json` prints the
+        # Reads the product the previous step built and compares it with App/project.yml, which this
+        # step reads the expected values from: `xcodegen dump --type json` prints the
         # resolved spec, and jq takes the Release bundle id from settings.configs.Release (no
         # fallback to the base value, so a deleted Release override cannot pass by matching the
         # development id) and the version and build number from the App target's base settings.

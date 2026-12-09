@@ -102,8 +102,17 @@ see Known issues above.)
 ## Requirements
 
 - **Apple Silicon Mac** (arm64) running **macOS 14 (Sonoma) or later**
-- **Xcode** plus [XcodeGen](https://github.com/yonaskolb/XcodeGen) (installed
-  automatically by the bootstrap script below if missing)
+- **Xcode** with a **macOS 26 or newer SDK**. The glass-effect views are compiled
+  against that SDK and checked for availability at run time, so the app still targets
+  macOS 14. CI builds with the Xcode that `.github/workflows/tier2.yml` sets as
+  `XCODE_APP`.
+- **Homebrew** and **git**. `Scripts/bootstrap.sh` installs any of `cmake`, `ninja`,
+  `xcodegen` ([XcodeGen](https://github.com/yonaskolb/XcodeGen)), `jq` and `pkg-config`
+  that is missing.
+- **Network access** for the first build: it downloads the OpenSSL and FFmpeg source
+  archives and builds them and FreeRDP. The FreeRDP submodule comes with
+  `git clone --recurse-submodules`; `Scripts/bootstrap.sh` fetches it when it is not
+  there yet.
 - A **Windows 11 Pro/Enterprise host you own**, with RDP enabled and a RemoteApp
   published (`TSAppAllowList` / `fAllowUnlistedRemotePrograms`)
 
