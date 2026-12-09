@@ -501,6 +501,20 @@ public enum LabBoundary {
     /// 5. Not a divergence but worth stating next to them: `EnvFile`'s last-occurrence-wins rule
     ///    is the same as `sh`'s, so a file with two assignments enforces the same one on both
     ///    paths (`boundaryFileLastAssignmentWins`).
+    /// 6. **A boundary file that starts with a UTF-8 byte order mark** (`EF BB BF`). Measured
+    ///    on fixture files, in the shapes named here. With the
+    ///    mark directly in front of the assignment line, `lib.sh` refuses: that line does not
+    ///    count as an assignment, `MACDOWS_LAB_ALLOWED_NETS` stays unset and the gate answers
+    ///    "defines no allowed segments" (exit status 1 with `/bin/bash` 3.2.57 and with bash
+    ///    5.3.20; `lib.sh` sends the output of its source step to `/dev/null`). Here the
+    ///    decoding does not pass that mark on to the parser, so the first line is read as if the
+    ///    mark were not there and the listed segments are enforced
+    ///    (`boundaryFileWithByteOrderMarkIsReadAsIfWithout`; putting the mark back in front of
+    ///    the parsed text by hand makes that case fail). Same direction as item 2, for this
+    ///    shape: this side allows where `lib.sh` refuses. With the mark followed by a
+    ///    comment line or an empty line and the assignment on the next line, both sides allow;
+    ///    with the mark in front of the assignment on a later line, or two marks in front of it
+    ///    at the start of the file, both sides refuse when the file has no other assignment.
     public static func evaluate(
         host: String,
         boundaryFilePath: String,

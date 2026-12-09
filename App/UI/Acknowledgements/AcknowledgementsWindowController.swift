@@ -4,7 +4,7 @@ import AppKit
 /// (`THIRD_PARTY_NOTICES.md`, copied into the bundle's resources by `App/project.yml`).
 ///
 /// The text is shown as it is in the file -- the Markdown source, not rendered -- in the
-/// monospaced system font, because the licence texts in it are aligned in columns. The text view
+/// monospaced system font. The text view
 /// is read-only and selectable, inside a scroll view, and the window can be resized. Colours are
 /// the dynamic system text colours, so they follow the appearance; there is no material.
 ///

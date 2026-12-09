@@ -597,6 +597,43 @@ struct LabBoundaryGateTests {
                 == .refused(.boundaryFileUnreadable(path: path)))
     }
 
+    /// Divergence item 6, a shape of a byte order mark in which the two sides differ: a
+    /// boundary file whose first three bytes are a UTF-8 byte order mark (`EF BB BF`) directly
+    /// followed by the assignment line. This gate reads the file as text and the mark does not
+    /// reach the parser, so the first line is read as if the mark were not there; `lib.sh`
+    /// sources the bytes, that line is not an assignment, and nothing is assigned. Pinned as
+    /// measured, not as wanted: the file with the mark and the same file without it give the
+    /// same parse result and the same verdicts here.
+    @Test("a boundary file that starts with a UTF-8 BOM directly followed by the assignment is read as if the BOM were absent, where lib.sh refuses")
+    func boundaryFileWithByteOrderMarkIsReadAsIfWithout() throws {
+        let directory = try TemporaryDirectory()
+        let body = Array("\(LabBoundary.allowedNetsKey)=\"\(Fixture.allowedBoth)\"\n".utf8)
+        var parsed: [[String: String]] = []
+        for (name, bytes) in [
+            ("with-bom", [0xEF, 0xBB, 0xBF] + body),
+            ("without-bom", body),
+        ] {
+            let path = directory.path(for: "lab-boundary-\(name).env")
+            try Data(bytes).write(to: URL(fileURLWithPath: path))
+            #expect(
+                Array(try Data(contentsOf: URL(fileURLWithPath: path)).prefix(3)) == Array(bytes.prefix(3)),
+                "\(name): the fixture starts with the bytes this case means it to start with")
+            parsed.append(try EnvFile.parse(path: path))
+
+            #expect(
+                LabBoundary.evaluate(host: Fixture.insideV4, boundaryFilePath: path, resolve: neverAsked) == .allowed,
+                "\(name): the first line's key is read")
+            #expect(
+                LabBoundary.evaluate(host: Fixture.insideV6, boundaryFilePath: path, resolve: neverAsked) == .allowed,
+                "\(name): the second segment is read too")
+            #expect(
+                LabBoundary.evaluate(host: Fixture.outsideV4, boundaryFilePath: path, resolve: neverAsked)
+                    == .refused(.outsideAllowedSegments),
+                "\(name): a host outside the listed segments is still refused")
+        }
+        #expect(parsed.count == 2 && parsed[0] == parsed[1], "the file with the mark parses to the same result as the file without it")
+    }
+
     @Test("an empty host is refused before the boundary file is even looked at")
     func emptyHostRefusedBeforeFileAccess() throws {
         let directory = try TemporaryDirectory()
