@@ -5,10 +5,12 @@ import Testing
 // Help ▸ Acknowledgements, offline: the menu item's route to the Hosts window's controller, one
 // window however often it is chosen, the notices text as it is in the file, the missing-file line,
 // the read-only text view, Close Window, and source pins. The test bundle does not carry
-// THIRD_PARTY_NOTICES.md, so every controller here is built with an explicit URL: the repository's
-// tracked copy, a file this test writes, a path in the temporary directory that is never written,
-// or none. The real ⌘W and the bundled resource's path are
-// only visible in a running App and are not checked here.
+// THIRD_PARTY_NOTICES.md, so every controller built in these cases is given an explicit URL: the
+// repository's tracked copy, a file this test writes, a path in the temporary directory that is
+// never written, or none. The one exception is the controller the menu route reaches
+// (`hosts.acknowledgements`): `MainWindowController` builds it with no argument, so it takes the
+// default URL, and that case does not check what the URL gives. The real ⌘W and the bundled
+// resource's path are only visible in a running App and are not checked here.
 
 private func ackRepoRoot() -> URL {
     URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

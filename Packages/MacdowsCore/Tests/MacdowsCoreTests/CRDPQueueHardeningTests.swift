@@ -167,7 +167,10 @@ struct CRDPQueueWakeupDrivenTests {
         // check at the end, and the received total would fall short as well, although the
         // queue would be behaving as documented. While the total stays at or below the
         // ceiling, no post can be rejected for being at the ceiling, because the back buffer
-        // never holds more than the events posted so far.
+        // never holds more than the events posted so far. Whether the default really is 65_536
+        // is not checked here; `controlLaneCeilingUnderConcurrency` in CRDPQueueTests.swift
+        // checks it by behaviour (the default queue accepts exactly that many posts when nothing
+        // drains and rejects the rest), so a change of the figure fails that case.
         let defaultCeiling = 65_536
         #expect(
             producerCount * perProducer <= defaultCeiling,
@@ -502,6 +505,10 @@ struct CRDPQueueControlCapacityCeilingTests {
 
     @Test("crdpq_control_create's default ceiling (65536) never interferes with ordinary small-scale usage")
     func defaultCeilingDoesNotAffectNormalUsage() {
+        // 1000 posts against a ceiling of 65_536 is a margin of 64_536 events; this case checks
+        // only that the margin is not touched. That the default ceiling is 65_536 is checked by
+        // `controlLaneCeilingUnderConcurrency` in CRDPQueueTests.swift (control lane) and, for the
+        // outbound lane, by `defaultCeilingAcceptsExactlyCeilingCommands` below.
         let q = crdpq_control_create(nil, nil)
         defer { crdpq_control_destroy(q) }
 
@@ -542,6 +549,34 @@ struct CRDPQueueOutboundCapacityCeilingTests {
         // Mirrors the control lane's own check: this queue was never sealed, so the rejection
         // above must be attributed to the overflow counter and to nothing else.
         #expect(crdpq_outbound_seal_rejected_count(q) == 0)
+    }
+
+    /// The default ceiling, checked by behaviour and without reading the C source: a queue made
+    /// by `crdpq_outbound_create` takes exactly 65_536 commands while nothing drains, rejects
+    /// the next one and counts it. (`postsPastCeilingAreRejectedAndCounted` above uses an
+    /// explicit ceiling of 64 and so never reaches the default.)
+    @Test("crdpq_outbound_create's default ceiling (65536): exactly that many commands are accepted, the next is rejected and counted")
+    func defaultCeilingAcceptsExactlyCeilingCommands() {
+        let ceiling = 65_536
+        let q = crdpq_outbound_create(nil, nil)
+        defer { crdpq_outbound_destroy(q) }
+
+        var rejectedBelowCeiling = 0
+        for i in 0..<ceiling {
+            var cmd = CrdpCommand()
+            cmd.type = CRDPQ_CMD_ACTIVATE
+            cmd.payload.activate.windowId = UInt32(i)
+            if !crdpq_outbound_post(q, &cmd) { rejectedBelowCeiling += 1 }
+        }
+        #expect(rejectedBelowCeiling == 0, "\(rejectedBelowCeiling) of the first \(ceiling) posts were rejected")
+        #expect(crdpq_outbound_dropped_count(q) == rejectedBelowCeiling)
+
+        var overflow = CrdpCommand()
+        overflow.type = CRDPQ_CMD_ACTIVATE
+        #expect(!crdpq_outbound_post(q, &overflow), "the post after \(ceiling) must be rejected")
+        #expect(crdpq_outbound_dropped_count(q) == rejectedBelowCeiling + 1)
+        #expect(crdpq_outbound_seal_rejected_count(q) == 0, "an overflow rejection must not leak into the seal counter")
+        #expect(crdpq_outbound_drain(q, nil, nil) == ceiling, "exactly the accepted commands are delivered")
     }
 }
 
