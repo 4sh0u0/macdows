@@ -1793,26 +1793,41 @@ fi
 #       comments and the PROGRAM line; the twin's PROGRAM is one assignment with no `||` in it
 #       (the comment header may mention the alias form). readback-path must also use the very same
 #       PROGRAM text as stage-path (one powershell.exe path for every full-path powershell job).
-#       Red when a twin file goes missing, a CMDARGS/TIMEOUT line differs, or PROGRAM goes back to
-#       an alias.
+#       Red when a file of the stage, logoff or readback pair goes missing, a CMDARGS/TIMEOUT line
+#       differs, or PROGRAM goes back to an alias.
+#       Those three pairs are named and must exist. The comparison itself is not listed by hand:
+#       every jobs/*-path.env whose name minus "-path" also exists as a job file is a pair (a
+#       *-path.env with no such base file, e.g. the clip-audio ones, is left out and counted, so a
+#       pair beyond the three that loses either file is not noticed), and fewer than 3 pairs is red
+#       so an empty glob cannot pass.
 twin_body() { grep -v -e '^#' -e '^PROGRAM=' "$1"; } # <job file>: the non-comment, non-PROGRAM lines
 twin_program() { grep '^PROGRAM=' "$1"; }           # <job file>: the PROGRAM line(s), verbatim
 begin '14f2 job twins differ in PROGRAM only'
 reasons=''
-for pair in stage:stage-path logoff:logoff-path readback:readback-path; do
-	base="$LAB/jobs/${pair%%:*}.env"; twin="$LAB/jobs/${pair##*:}.env"
-	if [ ! -f "$base" ] || [ ! -f "$twin" ]; then reasons="$reasons ${pair}:file-missing;"; continue; fi
+twin_pairs=0; twin_unpaired=0
+for twin_req in stage logoff readback; do
+	if [ ! -f "$LAB/jobs/$twin_req.env" ] || [ ! -f "$LAB/jobs/$twin_req-path.env" ]; then
+		reasons="$reasons $twin_req:$twin_req-path:file-missing;"
+	fi
+done
+for twin in "$LAB"/jobs/*-path.env; do
+	[ -f "$twin" ] || continue # an unmatched glob stays literal
+	twin_name="${twin##*/}"; twin_name="${twin_name%-path.env}"
+	base="$LAB/jobs/$twin_name.env"
+	if [ ! -f "$base" ]; then twin_unpaired=$((twin_unpaired + 1)); continue; fi
+	twin_pairs=$((twin_pairs + 1)); pair="$twin_name:$twin_name-path"
 	[ -n "$(twin_body "$twin")" ] || reasons="$reasons ${pair}:twin-body-empty;"
 	[ "$(twin_body "$base")" = "$(twin_body "$twin")" ] || reasons="$reasons ${pair}:keys-differ;"
 	[ "$(twin_program "$twin" | grep -c '')" = 1 ] || reasons="$reasons ${pair}:twin-program-lines!=1;"
 	case "$(twin_program "$twin")" in *'||'*) reasons="$reasons ${pair}:twin-program-has-alias;" ;; esac
 	case "$(twin_program "$base")" in "PROGRAM='||"*) ;; *) reasons="$reasons ${pair}:base-program-not-alias;" ;; esac
 done
+[ "$twin_pairs" -ge 3 ] || reasons="$reasons twin-pairs=${twin_pairs}-below-3;"
 [ -f "$LAB/jobs/readback-path.env" ] && [ -f "$LAB/jobs/stage-path.env" ] \
 	&& [ "$(twin_program "$LAB/jobs/readback-path.env")" = "$(twin_program "$LAB/jobs/stage-path.env")" ] \
 	|| reasons="$reasons readback-path:program-differs-from-stage-path;"
 if [ -z "$reasons" ]; then
-	pass "$CASE: stage-path, logoff-path and readback-path match their ||alias jobs in every key but PROGRAM; their PROGRAM is one full-path line without ||; readback-path PROGRAM is stage-path's"
+	pass "$CASE: all $twin_pairs *-path.env jobs with a base job file ($twin_unpaired more *-path.env without one left out) match their ||alias jobs in every key but PROGRAM; their PROGRAM is one full-path line without ||; readback-path PROGRAM is stage-path's"
 else
 	fail "$CASE:$reasons"
 fi
@@ -2360,9 +2375,22 @@ fi
 # only a real pin (not a shared ambient locale) can make the two sides agree. Best-effort: only
 # runs the behavioural half when a non-C locale is actually installed on this machine (CI images
 # often carry only C/C.UTF-8/en_US.UTF-8); LC_ALL=C is hardcoded in proc_identity either way.
+# The skip is not a free pass: the list is counted a second time, and a count above 0 with no
+# locale picked is red (a broken pick would otherwise look like a machine without locales).
+# A count that is not a number (the counting grep itself failed) is red too. Only an empty pick
+# against a non-zero count is caught: a pick edited to match another real locale still runs the
+# behavioural half, and a pattern edited to match nothing in both greps (count 0, pick empty),
+# like a machine whose list has none of them, still skips. The caller's LC_ALL at the time of the
+# write is recorded and must be the picked locale (the comparison is on the variable;
+# proc_identity runs its own ps under LC_ALL=C either way).
 begin 'orphan check identity ignores the caller locale'
 lc_probe="$(grep -im1 -E '^(zh_CN|de_DE|ja_JP|fr_FR)\.utf-?8$' <<<"$MASK_LOCALES" || true)"
-if [ -z "$lc_probe" ]; then
+lc_listed="$(grep -ic -E '^(zh_CN|de_DE|ja_JP|fr_FR)\.utf-?8$' <<<"$MASK_LOCALES" || true)"
+if [ -z "$lc_listed" ] || [ -n "${lc_listed//[0-9]/}" ]; then
+	fail "$CASE: the probe locales in the locale list could not be counted (count='$lc_listed'), so a skip cannot be told from a broken pick"
+elif [ -z "$lc_probe" ] && [ "$lc_listed" -gt 0 ]; then
+	fail "$CASE: the locale list holds $lc_listed probe locale(s) but none was picked, so the behavioural half was skipped"
+elif [ -z "$lc_probe" ]; then
 	pass "$CASE: no non-C locale installed on this machine to probe with -- skipped (LC_ALL=C is hardcoded in proc_identity regardless)"
 else
 	old_lc_all="${LC_ALL-}"; had_lc_all=1; [ -z "${LC_ALL+x}" ] && had_lc_all=0
@@ -2371,6 +2399,7 @@ else
 	lc_pid=$!
 	disown "$lc_pid" 2>/dev/null || true
 	lc_ledger="$SB/pid-ledger-lc-proof.txt"
+	lc_writer_env="${LC_ALL-}"
 	lc_ident="$(proc_identity "$lc_pid")"
 	printf '%s\t%s\n' "$lc_pid" "$lc_ident" > "$lc_ledger"
 	export LC_ALL=C
@@ -2378,10 +2407,10 @@ else
 	lc_ledgered=$SCAN_LEDGERED; lc_leftover=$SCAN_LEFTOVER; lc_reused=$SCAN_REUSED
 	if [ "$had_lc_all" = "1" ]; then export LC_ALL="$old_lc_all"; else unset LC_ALL; fi
 	kill "$lc_pid" 2>/dev/null || true; wait "$lc_pid" 2>/dev/null || true
-	if [ "$lc_ledgered" = "1" ] && [ "$lc_leftover" = "1" ] && [ "$lc_reused" = "0" ]; then
+	if [ "$lc_ledgered" = "1" ] && [ "$lc_leftover" = "1" ] && [ "$lc_reused" = "0" ] && [ "$lc_writer_env" = "$lc_probe" ]; then
 		pass "$CASE: written under LC_ALL=$lc_probe, read under LC_ALL=C -- proc_identity()'s fixed LC_ALL=C still agrees on both sides (leftover=1)"
 	else
-		fail "$CASE: ledgered=$lc_ledgered leftover=$lc_leftover reused=$lc_reused (locale=$lc_probe)"
+		fail "$CASE: ledgered=$lc_ledgered leftover=$lc_leftover reused=$lc_reused (locale=$lc_probe writer LC_ALL=$lc_writer_env)"
 	fi
 fi
 

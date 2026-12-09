@@ -41,6 +41,19 @@ check() {
         fail=$((fail + 1)); echo "  FAIL $name :: rc=$rc (want $want_rc); output: $out" | head -c 800; echo
     fi
 }
+# fixture_line <patch file> <the whole added line it must contain>: a fixed-string, whole-line
+# match on the generated fixture, not on the verdict. It is not a case: success adds nothing to
+# pass and prints nothing; a miss adds one to fail and prints one FAIL line. It guards (a) a
+# substitution that did not hit, so the fixture lacks the line under test (any bash), and (b) under
+# the system /bin/bash 3.2 only, a replacement spelled with a backslash-slash pair, which 3.2 writes
+# into the fixture and 5.3 does not; under bash 5.3 both spellings generate the same bytes, so (b)
+# is not guarded there. Whole lines are compared because a legitimate line can end in a backslash.
+# A body that does nothing, or a call that is removed, is not noticed.
+fixture_line() {
+    if ! grep -qxF -e "$2" "$1"; then
+        fail=$((fail + 1)); echo "  FAIL fixture $(basename "$(dirname "$1")") lacks its line: $2"
+    fi
+}
 
 LINK='# Upstream: https://github.com/FreeRDP/FreeRDP/issues/12345'
 MARKER='# Lab-only: default OFF; ADR: docs/adr/0016-scaledmap-disable-configurable-d1.md'
@@ -246,6 +259,7 @@ check 'a CMake bracket-comment opener as an added line refuses'                 
 # replacement; bash 5.3 drops it.
 GUARD_COMMENT='+/* Macdows lab patch: the lab-only option omits the flag. */'
 { printf '%s\n' "$MARKER"; printf '%s\n' "$OPTION_HUNK"; printf '%s\n' "${GUARD_HUNK/"$GUARD_COMMENT"/+/* MACDOWS_LAB_FIXTURE */ system(\"x\");}"; } > "$TMP/g-tail/0001-lab.patch"
+fixture_line "$TMP/g-tail/0001-lab.patch" '+/* MACDOWS_LAB_FIXTURE */ system("x");'
 check 'a comment followed by code on the same line refuses'                        1 'rule 1' --patch-dir "$TMP/g-tail" --no-apply --no-lock
 MODE_BLOCK='diff --git a/scripts/run.sh b/scripts/run.sh
 old mode 100644
@@ -299,10 +313,13 @@ SPLICE_OLD='+// Macdows lab patch: cosmetic note '\\
 { printf '%s\n' "$MARKER"; printf '%s\n' "$OPTION_HUNK"; printf '%s\n' "$SPLICE_HUNK"; } > "$TMP/g-splice/0001-lab.patch"
 check 'a // comment ending in a backslash (splices the next line) refuses (B-10)'      1 'rule 1' --patch-dir "$TMP/g-splice" --no-apply --no-lock
 { printf '%s\n' "$MARKER"; printf '%s\n' "$OPTION_HUNK"; printf '%s\n' "${SPLICE_HUNK/"$SPLICE_OLD"/+/* Macdows lab patch */ \\}"; } > "$TMP/g-splice2/0001-lab.patch"
+fixture_line "$TMP/g-splice2/0001-lab.patch" '+/* Macdows lab patch */ '\\
 check 'a /* */ comment followed by a backslash refuses'                                 1 'rule 1' --patch-dir "$TMP/g-splice2" --no-apply --no-lock
 { printf '%s\n' "$MARKER"; printf '%s\n' "$OPTION_HUNK"; printf '%s\n' "${SPLICE_HUNK/"$SPLICE_OLD"/+// Macdows lab patch: note ??/}"; } > "$TMP/g-trigraph/0001-lab.patch"
+fixture_line "$TMP/g-trigraph/0001-lab.patch" '+// Macdows lab patch: note ??/'
 check 'a // comment ending in the ??/ trigraph (a backslash in ISO mode) refuses'       1 'rule 1' --patch-dir "$TMP/g-trigraph" --no-apply --no-lock
 { printf '%s\n' "$MARKER"; printf '%s\n' "$OPTION_HUNK"; printf '%s\n' "${SPLICE_HUNK/"$SPLICE_OLD"/+// Macdows lab patch: a plain note}"; } > "$TMP/g-slashslash/0001-lab.patch"
+fixture_line "$TMP/g-slashslash/0001-lab.patch" '+// Macdows lab patch: a plain note'
 check 'a plain // comment line passes'                                                   0 '1 patch(es) validated' --patch-dir "$TMP/g-slashslash" --no-apply --no-lock
 
 echo "== header boundary: only a real diff line ends the header (gate r1 m-3)"
@@ -400,17 +417,30 @@ echo "== one implementation: every enforcement point calls lib.sh, none carries 
 # obfuscated private verdict (a case-glob, a pattern split across variables) is a review matter.
 callers=(Scripts/build-freerdp.sh Scripts/check-patch-queue.sh Scripts/gen-notices.sh)
 one_impl=0
+# private_verdict <file>: succeeds when the file carries a non-comment, non-extraction line with the link
+# pattern. Before the loop it is run on a file that must be judged yes and on one that must be judged no
+# (a commented line and a grep -oE line); pv_ok=1 only when both verdicts are right, and it is folded
+# into the verdict of this case below. This catches a detector that can no longer say yes (a last stage
+# that is always false, or a /dev/null redirect moved off the last stage); it does not notice a loop
+# that stops calling the function.
+# No grep -q on a pipe: under pipefail it can exit early and SIGPIPE the left side, flipping the verdict.
+private_verdict() { grep -E 'FreeRDP/\(issues\|pull\)' "$1" | grep -vE '^[[:space:]]*#' | grep -vE 'grep -oE' | grep . >/dev/null; }
+mkdir -p "$TMP/pv"
+printf '%s\n' "grep -qE 'github.com/FreeRDP/FreeRDP/(issues|pull)/[0-9]+' \"\$f\"" > "$TMP/pv/hit.sh"
+printf '%s\n' "# grep -qE 'FreeRDP/(issues|pull)/' commented out" "n=\$(grep -oE 'FreeRDP/(issues|pull)/[0-9]+' x)" > "$TMP/pv/miss.sh"
+pv_ok=1
+private_verdict "$TMP/pv/hit.sh" || pv_ok=0
+! private_verdict "$TMP/pv/miss.sh" || pv_ok=0
 for f in "${callers[@]}"; do
     # a CALL line: the function name at the start of a statement (a comment mentioning it is not a call)
     grep -qE '^[[:space:]]*(if[[:space:]]+)?(!?[[:space:]]*)?crdp_patch_record_ok[[:space:]]+"' "$REPO_ROOT/$f" || { one_impl=1; echo "  missing call in $f"; }
     # The link pattern itself may appear in these scripts ONLY as gen-notices.sh's `grep -oE`
     # link EXTRACTION for the SBOM's resolves[] (data, not a verdict). Any other line carrying it
     # -- a grep verdict, a `[[ =~ ]]`, a case pattern -- is a private rule-1 implementation (r3 N-1).
-    # No grep -q on a pipe: under pipefail it can exit early and SIGPIPE the left side, flipping the verdict.
-    if grep -E 'FreeRDP/\(issues\|pull\)' "$REPO_ROOT/$f" | grep -vE '^[[:space:]]*#' | grep -vE 'grep -oE' | grep . >/dev/null; then one_impl=1; echo "  private rule-1 verdict in $f"; fi
+    if private_verdict "$REPO_ROOT/$f"; then one_impl=1; echo "  private rule-1 verdict in $f"; fi
 done
 if grep -qE 'FreeRDP/\(issues\|pull\)' "$REPO_ROOT/.github/workflows/tier1.yml"; then one_impl=1; echo "  private rule-1 grep in tier1.yml"; fi
-if [ "$one_impl" -eq 0 ]; then pass=$((pass + 1)); echo "  ok   build-freerdp.sh, check-patch-queue.sh and gen-notices.sh all call crdp_patch_record_ok; no private copy of the grep"; else fail=$((fail + 1)); echo "  FAIL rule 1 has more than one implementation"; fi
+if [ "$one_impl" -eq 0 ] && [ "$pv_ok" -eq 1 ]; then pass=$((pass + 1)); echo "  ok   build-freerdp.sh, check-patch-queue.sh and gen-notices.sh all call crdp_patch_record_ok; no private copy of the grep"; else fail=$((fail + 1)); echo "  FAIL rule 1 has more than one implementation, or the detector failed its own fixtures (pv_ok=$pv_ok)"; fi
 
 echo "== Tier 1 runs check-patch-queue.sh bare, so rule 5 cannot be switched off or aimed elsewhere there (gate r1 m-3)"
 # The pinned line is the call in tier1.yml's "Patch queue validation" step. It is located by
