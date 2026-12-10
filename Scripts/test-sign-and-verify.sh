@@ -36,7 +36,9 @@
 #     Known limit: of the tools the shape check runs, only a failing `sed` has cases (at both
 #     steps). A failing grep or plutil was measured at step 4b only, by the probes of a review
 #     round (gate r2), not here; at step 0 it was read from the code (the same function) and
-#     not run.
+#     not run. A failing PlistBuddy has no case: the script runs it by its absolute path, so a
+#     stand-in on PATH does not replace it; that it makes the check refuse was read from the
+#     code (the script sets pipefail and the pipeline is followed by `|| return 1`), not run.
 #   - --release: no entitlements -> 0; get-task-allow -> non-zero, naming the entitlement;
 #   - fail-closed: an unknown signing identity -> non-zero; a variable made unbound half-way through
 #     (injected into a staged copy, once after the dylib step and once after the DYLD load check)

@@ -47,7 +47,8 @@ struct HostActions: Sendable {
         var remember: Bool
         /// `.some(x)` = set the preset to x (nil clears it); `.none` = unchanged.
         var expected: CertificateFingerprint??
-        /// ADR-0027 D-3: Save changed the address or port, so the pin is to be cleared (the preset is kept).
+        /// ADR-0027 D-3: Save changed the address or port, so the pin is to be cleared (the preset
+        /// is kept); `applyEditorChanges` does the clearing, through `PinStore.clearPin`.
         var clearPin = false
     }
 
