@@ -216,8 +216,9 @@ extension PinStore {
         if try clearPin(for: host, displayName: displayName(host)) { cleared.append(host) }
     }
 
-    /// One host's pin cleared and its preset kept: Reset All Pins calls this item by item, and
-    /// `HostActions.applyEditorChanges` calls it when `EditorChanges.clearPin` is set (ADR-0027 D-3).
+    /// One host's pin cleared and its preset kept: Reset All Pins reaches this through
+    /// `resetPin(of:displayName:cleared:)`, item by item, and `HostActions.applyEditorChanges`
+    /// calls it when `EditorChanges.clearPin` is set (ADR-0027 D-3).
     /// An item left with nothing in it is deleted; an item that cannot be read throws and is not
     /// written. Returns whether the item had a pin before.
     func clearPin(for host: HostID, displayName: String) throws -> Bool {

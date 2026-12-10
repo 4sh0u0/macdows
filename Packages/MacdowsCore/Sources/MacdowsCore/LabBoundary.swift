@@ -514,7 +514,8 @@ public enum LabBoundary {
     ///    shape: this side allows where `lib.sh` refuses. With the mark followed by a
     ///    comment line or an empty line and the assignment on the next line, both sides allow;
     ///    with the mark in front of the assignment on a later line, or two marks in front of it
-    ///    at the start of the file, both sides refuse when the file has no other assignment.
+    ///    at the start of the file, both sides refuse when the file has no other assignment
+    ///    (this side: `byteOrderMarkNotAtTheStartOfTheFileStaysInFrontOfTheKey`).
     public static func evaluate(
         host: String,
         boundaryFilePath: String,

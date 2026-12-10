@@ -210,13 +210,14 @@ struct WindowGeometryTests {
 
     // TODO: RAIL's actual wire representation for window/monitor coordinates is INT32
     // (MS-RDPERP window order fields), not a floating-point type. WindowsRect/MacRect are
-    // Double today because nothing upstream of this package has been wired up to hand
-    // over real RAIL geometry yet (adr/0005's event queue work is still ahead of this).
-    // Once that lands, consider whether WindowGeometry should model coordinates as Int32
-    // directly rather than converting at the boundary — for now this test only pins down
-    // that integer-valued inputs round-trip exactly (no accumulated floating-point drift
-    // from the two flip operations), which is the property an Int32 model would need to
-    // preserve trivially.
+    // Double today although real RAIL geometry already passes through this package: the
+    // app's window registry (RemoteWindowRegistry) builds a WindowsRect from each window's
+    // Int32 offset and UInt32 size, and narrows the four edges of a moved rect back to
+    // Int32 before sending it. Consider whether WindowGeometry should model coordinates as
+    // Int32 directly rather than leaving such conversions to the app — for now this test
+    // only pins down that integer-valued inputs round-trip exactly (no accumulated
+    // floating-point drift from the two flip operations), which is the property an Int32
+    // model would need to preserve trivially.
     @Test("round trip is exact for integer-valued coordinates (stand-in for RAIL's INT32 wire type)",
           arguments: [
             WindowsRect(x: 0, y: 0, width: 1, height: 1),

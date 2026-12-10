@@ -100,8 +100,10 @@
 # CLIPBOARD REDIRECTION IS ALWAYS OFF (lane relay-clipboard-off, 2026-12-01: the maintainer allowed
 # a small lane that makes relay connections default to it off; that no job can turn it back on is
 # the controller's design ruling). FreeRDP's switch table has the redirection on by default: the
-# vendored source gives the `clipboard` switch a true default, and the client's /help lists it as
-# `[-|/]clipboard`, "Disable Redirect clipboard". So a relay connection whose job did not name
+# vendored source gives the `clipboard` switch a true default, and by that source the usage text
+# lists it under `[-|/]clipboard` with a description starting "Disable Redirect clipboard" (read
+# from the source's switch table and usage printer; the relay never runs /help).
+# So a relay connection whose job did not name
 # `-clipboard` left that default in place. The relay is the single point that builds the client's
 # argv, so it passes `-clipboard` ("Disable clipboard redirection") itself, exactly once, right
 # after /cert:ignore, for EVERY dialling run, whatever job.env says. A job.env XFREERDP_EXTRA that

@@ -634,6 +634,49 @@ struct LabBoundaryGateTests {
         #expect(parsed.count == 2 && parsed[0] == parsed[1], "the file with the mark parses to the same result as the file without it")
     }
 
+    /// Divergence item 6, the two shapes it closes with: a byte order mark (`EF BB BF`) in
+    /// front of the assignment on the second line, after a comment line, and two marks in a row
+    /// at the start of the file in front of the assignment. In both files that assignment is the
+    /// only one. Only a mark at the very start of the file is dropped by the decoding, so here
+    /// the mark stays in front of the key, the line does not parse as the key this gate looks
+    /// up, no segment is listed and the host is refused as `noAllowedSegments`. Pinned as
+    /// measured, not as wanted, and only for these two fixtures.
+    @Test("a byte order mark in front of the only assignment on a later line, or a second mark at the start of the file, leaves the allowed-nets key unset and the host refused")
+    func byteOrderMarkNotAtTheStartOfTheFileStaysInFrontOfTheKey() throws {
+        let directory = try TemporaryDirectory()
+        let assignment = Array("\(LabBoundary.allowedNetsKey)=\"\(Fixture.allowedBoth)\"\n".utf8)
+        let shapes: [(name: String, text: String, head: [UInt8])] = [
+            (
+                "mark-on-second-line", "# c\n\u{FEFF}",
+                [0x23, 0x20, 0x63, 0x0A, 0xEF, 0xBB, 0xBF, 0x4D]
+            ),
+            (
+                "two-marks-at-the-start", "\u{FEFF}\u{FEFF}",
+                [0xEF, 0xBB, 0xBF, 0xEF, 0xBB, 0xBF, 0x4D]
+            ),
+        ]
+        for (name, text, head) in shapes {
+            let bytes = Array(text.utf8) + assignment
+            let path = directory.path(for: "lab-boundary-\(name).env")
+            try Data(bytes).write(to: URL(fileURLWithPath: path))
+            #expect(
+                Array(try Data(contentsOf: URL(fileURLWithPath: path)).prefix(head.count)) == head,
+                "\(name): the mark sits directly in front of the key's first byte")
+
+            #expect(
+                try EnvFile.parse(path: path)[LabBoundary.allowedNetsKey] == nil,
+                "\(name): the key is not found under its plain name")
+            #expect(
+                try EnvFile.parse(path: path)["\u{FEFF}" + LabBoundary.allowedNetsKey]
+                    == Fixture.allowedBoth,
+                "\(name): the key is found with the mark in front of its name")
+            #expect(
+                LabBoundary.evaluate(host: Fixture.insideV4, boundaryFilePath: path, resolve: neverAsked)
+                    == .refused(.noAllowedSegments),
+                "\(name): no segment is listed, so even a host inside the listed segments is refused")
+        }
+    }
+
     @Test("an empty host is refused before the boundary file is even looked at")
     func emptyHostRefusedBeforeFileAccess() throws {
         let directory = try TemporaryDirectory()

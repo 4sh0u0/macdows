@@ -4958,6 +4958,13 @@ final class WindowSmokeDelegate: NSObject, NSApplicationDelegate {
         /// `MoveResizeGate.oscillationVerdict` over this leg's observations -- `unjudgeable` when the
         /// leg could not be judged (no frozen topology, no observation, or no match; the cause is in
         /// `detail`), which `finish()` reports as N/A rather than as a PASS.
+        /// An outcome whose `oscillation` is `unjudgeable` has `rectCheckPassed == false`, so its
+        /// `passed` is false too. That follows from the four places that build an outcome and is not
+        /// held by a self-test case or a source pin: two write `false` next to `.unjudgeable`; the
+        /// third is reached only when no observed rect passed the rect half and takes that half from
+        /// a second `verdict` call on the last of those rects; the fourth, the matched one, passes
+        /// `oscillationVerdict` a list that holds a `true`, for which it does not return
+        /// `unjudgeable`.
         let oscillation: MoveResizeGate.OscillationVerdict
         /// Human-readable paired verdict + measured deltas + the deductions in force (§6.2).
         let detail: String

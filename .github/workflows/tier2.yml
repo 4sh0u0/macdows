@@ -583,7 +583,7 @@ jobs:
         # runner image, and that format can differ between images. So each run, before it judges
         # the product, prints one "selftest shell=bash ..." line with the version of the bash that
         # runs this step, then runs the function that decides on small files it makes under
-        # RUNNER_TEMP (/tmp when that is not set) and prints one "selftest fixture=..." line for
+        # RUNNER_TEMP (/tmp when unset or empty) and prints one "selftest fixture=..." line for
         # each: the fixture, the verdict expected, the verdict got, the detail (the verdict as the
         # function gave it), and the fourth line of PlistBuddy's XML print (or none). The fixtures
         # are an empty file, four dictionaries (empty, with another key, with a true key, with a
@@ -616,8 +616,8 @@ jobs:
             return 0
           }
           # ent_judge <file>: sets ENT_V to empty, notplist, badshape, present or absent. Every
-          # tool is called inside an `if` or a command substitution with a fallback, so the
-          # function does not rely on errexit and always returns 0.
+          # tool is called inside an `if`; the one command substitution calls ent_line4, which
+          # always succeeds; so the function does not rely on errexit and always returns 0.
           ENT_V=""
           ent_judge() {
             local f="$1" root=""
