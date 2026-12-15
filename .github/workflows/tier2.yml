@@ -591,8 +591,18 @@ jobs:
         # empty array root, text that is not a property list). The file that is not a property
         # list is compared as rejected; the detail shows whether plutil -lint refused it or its
         # shape was wrong. If a fixture gets another verdict, the step is red, names the fixture
-        # and does not judge the product. The self-test covers the function ent_judge, not the
-        # case below it that acts on the verdict for the product.
+        # and does not judge the product.
+        #
+        # The verdict is acted on by the function ent_act, which the step calls for the product
+        # and the self-test calls once for each verdict it handles (empty, absent, present, not a
+        # property list, wrong shape) and once for a verdict it does not know. The self-test
+        # prints one "selftest dispatch=..." line for each: the exit status expected and got
+        # (0 for a pass, 2 for the key present, 1 for a verdict on which the function calls
+        # fail), whether the output starts with the text expected, and whether the file given to
+        # the function was removed or kept as expected. If a case differs, the step is red, names
+        # the case and does not judge the product. The self-test does not cover the lines of the
+        # step that call ent_judge and ent_act for the product, count any non-zero status of
+        # ent_act as a mismatch, and remove the entitlements file afterwards.
         #
         # APP comes in through the environment so that the commands of this block can be run
         # outside the workflow against a bundle made by hand.
@@ -634,8 +644,37 @@ jobs:
             fi
             return 0
           }
+          # ent_act <verdict> <app> <file>: acts on a verdict of ent_judge for the product at <app>,
+          # whose entitlements are in <file>. Returns 0 when the product passes and 2 when the key
+          # is present (the caller counts a mismatch and goes on). For a file that is not a
+          # property list, a file of the wrong shape and a verdict it does not know it removes
+          # <file> and stops the step through fail.
+          ent_act() {
+            case "$1" in
+              notplist)
+                rm -f "$3"
+                fail "the entitlements codesign printed for $2 are not a property list, so they are not read as 'no get-task-allow'"
+                ;;
+              badshape)
+                rm -f "$3"
+                fail "the entitlements codesign printed for $2 are white space alone or do not have a dictionary at their root, so they are not read as 'no get-task-allow'"
+                ;;
+              present)
+                echo "::error::Release product check: $GTA is present in the entitlements of the built product; Release must not carry it (CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO under settings.configs.Release in App/project.yml)"
+                return 2
+                ;;
+              empty | absent)
+                echo "ok: no $GTA in the entitlements"
+                ;;
+              *)
+                rm -f "$3"
+                fail "the entitlements check gave no verdict for $2"
+                ;;
+            esac
+            return 0
+          }
 
-          # Self-test of ent_judge on fixtures made here; see the comment above the step.
+          # Self-test of ent_judge and ent_act on files made here; see the comment above the step.
           ST_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/release-selftest.XXXXXX")" || fail "could not make a directory for the self-test"
           ST_BAD=""
           ST_N=0
@@ -674,11 +713,34 @@ jobs:
           st_check root-array-empty badshape
           printf 'this is not a property list\n' >"$ST_DIR/not-plist"
           st_check not-plist badshape
+          DP_BAD=""
+          DP_N=0
+          ST_APP="selftest-app"
+          st_act() { # verdict, exit status expected, text the output must start with, file afterwards (kept or removed)
+            local out="" rc=0 text=bad file=kept
+            : >"$ST_DIR/act-file"
+            out="$(ent_act "$1" "$ST_APP" "$ST_DIR/act-file")" || rc=$?
+            case "$out" in "$3"*) text=ok ;; esac
+            [ -e "$ST_DIR/act-file" ] || file=removed
+            echo "selftest dispatch=$1 rc=$rc expect_rc=$2 text=$text file=$file expect_file=$4"
+            DP_N=$((DP_N + 1))
+            if [ "$rc" != "$2" ] || [ "$text" != ok ] || [ "$file" != "$4" ]; then DP_BAD="$DP_BAD $1"; fi
+          }
+          st_act empty 0 "ok: no $GTA in the entitlements" kept
+          st_act absent 0 "ok: no $GTA in the entitlements" kept
+          st_act present 2 "::error::Release product check: $GTA is present in the entitlements of the built product" kept
+          st_act notplist 1 "::error::Release product check: the entitlements codesign printed for $ST_APP are not a property list" removed
+          st_act badshape 1 "::error::Release product check: the entitlements codesign printed for $ST_APP are white space alone" removed
+          st_act unknown 1 "::error::Release product check: the entitlements check gave no verdict for $ST_APP" removed
           rm -rf "$ST_DIR"
           if [ -n "$ST_BAD" ]; then
             fail "the plist tools of this runner do not behave as this step assumes (self-test fixtures that got another verdict:$ST_BAD), so the product was not judged"
           fi
+          if [ -n "$DP_BAD" ]; then
+            fail "the verdict handling of this step does not behave as this step assumes (self-test dispatch cases that differ:$DP_BAD), so the product was not judged"
+          fi
           echo "selftest: $ST_N fixtures, all with the verdict expected"
+          echo "selftest: $DP_N dispatch cases, all as expected"
 
           SPEC_JSON="$(xcodegen dump --spec App/project.yml --type json)" || fail "xcodegen could not dump App/project.yml"
           # A failing `want` prints nothing; the caller reports, because an echo made inside
@@ -720,27 +782,7 @@ jobs:
           fi
           ent_judge "$ENT_FILE"
           rm -f "$ERR_FILE"
-          case "$ENT_V" in
-            notplist)
-              rm -f "$ENT_FILE"
-              fail "the entitlements codesign printed for $APP are not a property list, so they are not read as 'no get-task-allow'"
-              ;;
-            badshape)
-              rm -f "$ENT_FILE"
-              fail "the entitlements codesign printed for $APP are white space alone or do not have a dictionary at their root, so they are not read as 'no get-task-allow'"
-              ;;
-            present)
-              echo "::error::Release product check: $GTA is present in the entitlements of the built product; Release must not carry it (CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO under settings.configs.Release in App/project.yml)"
-              BAD=1
-              ;;
-            empty | absent)
-              echo "ok: no $GTA in the entitlements"
-              ;;
-            *)
-              rm -f "$ENT_FILE"
-              fail "the entitlements check gave no verdict for $APP"
-              ;;
-          esac
+          ent_act "$ENT_V" "$APP" "$ENT_FILE" || BAD=1
           rm -f "$ENT_FILE"
 
           [ "$BAD" -eq 0 ] || exit 1

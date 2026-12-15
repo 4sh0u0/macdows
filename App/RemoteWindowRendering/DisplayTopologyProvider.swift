@@ -260,28 +260,20 @@ final class DisplayTopologyProvider: DisplayTopologyProviding {
         let current = Self.readTopologyFromScreens(reason: "screen-parameters change")
         currentTopology = current
 
-        // THE ONE NON-DIAGNOSTIC DECISION IN THIS FILE. MacdowsAppTests (D7) can reach this
-        // file now, but not this branch: its true arm needs a REAL display-parameter change
-        // mid-observation, which a headless unit test cannot stage (the bundle's own
-        // coverage-boundary note names it). It stays rather than moving into
-        // `MacdowsCore` for a roster reason, not a design one: `DisplayTopology.swift` is L2's
-        // file and wave 2 does not own it. The natural home is a ~3-line pure member such as
-        // `DisplayTopology.desktopSizeMatches(_:)`, which `swift test` would cover; that is
-        // recorded as a cross-lane follow-up in `task-L6-report.md` rather than landed here.
-        // What keeps it acceptable in the meantime: it is one `!=` plus a two-optional guard, the
-        // whole blast radius of a wrong answer is one status-label string and one log level, and
-        // both nil cases are stated (not inferred) at `connectedDesktopSizeIsStale`.
-        //
-        // `!=` on the whole value: `DesktopSizeInRemotePixels` is a public `Equatable` (only its
-        // memberwise initializer is internal, so this compares without being able to forge one).
-        // `current == nil` yields `false` -- see `connectedDesktopSizeIsStale`'s doc comment for
-        // why an unusable layout is reported as empty rather than as stale.
-        let isStale: Bool
-        if let sessionDesktopSize, let current {
-            isStale = current.desktopSizeInRemotePixels != sessionDesktopSize
-        } else {
-            isStale = false
-        }
+        // THE ONE NON-DIAGNOSTIC DECISION IN THIS FILE, and it is a single call: the comparison
+        // and both nil cases live in `DisplayTopology.connectedDesktopSizeIsStale(session:current:)`
+        // in `MacdowsCore`, where `swift test` covers each combination (DisplayTopologyTests).
+        // What this file still owns is the two inputs -- the frozen `sessionDesktopSize` and the
+        // layout just read from the screens. The true arm is still out of reach of a headless
+        // MacdowsAppTests run: it needs a REAL display-parameter change mid-observation (the
+        // bundle's own coverage-boundary note names it).
+        // The whole blast radius of a wrong answer is one status-label string and one log level.
+        // `current == nil` yields `false` -- see the doc comment of the
+        // `ScreenParametersChange.connectedDesktopSizeIsStale` field for why an unusable layout
+        // is reported as empty rather than as stale.
+        let isStale = DisplayTopology.connectedDesktopSizeIsStale(
+            session: sessionDesktopSize, current: current
+        )
 
         let change = ScreenParametersChange(
             previous: previous,
@@ -408,5 +400,6 @@ final class DisplayTopologyProvider: DisplayTopologyProviding {
 
 /// Conformance rather than a bare `description` member, so `"\(change)"` prints the curated
 /// one-liner instead of a reflected memberwise dump -- matching `DisplayTopology` and
-/// `DisplayTopology.Display`, which both conform (`DisplayTopology.swift:510`, `:521`).
+/// `DisplayTopology.Display`, which each have their own `CustomStringConvertible` extension in
+/// `DisplayTopology.swift`.
 extension DisplayTopologyProvider.ScreenParametersChange: CustomStringConvertible {}

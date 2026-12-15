@@ -16,7 +16,8 @@ import Testing
 //    `NSScreen.screens`, so no test can make the post-change layout differ from the frozen
 //    snapshot without a physical display change. The false-when-equal half IS pinned below
 //    (`observerAfterFreezeReportsUnchangedLayoutAsNotStale`), which still kills the
-//    `!=` -> `==` mutation on `DisplayTopologyProvider.swift:269`.
+//    `!=` -> `==` mutation on the comparison inside `DisplayTopology.connectedDesktopSizeIsStale`,
+//    the MacdowsCore member that `screenParametersDidChange` calls for its verdict.
 //  * `RemoteWindowRegistry` / `RemoteWindow`: every decision seam in both is `private`. An
 //    UNSTARTED `CRSession` is enough to drive the registry headless
 //    (`RemoteWindowRegistryLeftBorderTests`, 2026-09-05: `initWithHost:` only allocates queues),
