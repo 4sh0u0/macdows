@@ -334,10 +334,10 @@ struct DisplayTopologyTests {
     }
 
     /// ADR §5.A.6 forbids ever sending `0 x 0` (FreeRDP falls back to a 1024x768 desktop, which
-    /// is the original invisible-wall fault, `CRSession.h:285-286`). Here that is structural
-    /// rather than a rule to remember: the initializer rejects the empty display list, and the
-    /// primary is guaranteed to sit at the origin with a positive size, so both extents are
-    /// bounded below by the primary's own.
+    /// is the original invisible-wall fault; see the `desktopWidth` docs in `CRSession.h`). Here
+    /// that is structural rather than a rule to remember: the initializer rejects the empty
+    /// display list, and the primary is guaranteed to sit at the origin with a positive size, so
+    /// both extents are bounded below by the primary's own.
     @Test("the desktop size can never be zero in either dimension",
           arguments: DisplayTopologyFixtures.union)
     func desktopSizeIsNeverZero(_ fixture: UnionFixture) throws {

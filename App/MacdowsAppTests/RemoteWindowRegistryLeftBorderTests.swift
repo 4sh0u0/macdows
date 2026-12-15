@@ -36,7 +36,7 @@ import Testing
 //
 // COVERAGE BOUNDARIES, registered rather than worked around:
 //   * `CRDPEvent` exposes every field `readonly` and vends no initializer that takes them
-//     (`App/CRBridge/CRSession.h:41-283`), so a window order can only be synthesized by
+//     (`CRDPEvent` in `CRSession.h`), so a window order can only be synthesized by
 //     overriding the getters in a subclass -- `WindowOrderStub` below. That is a test-local
 //     construct; if `CRDPEvent` ever becomes `objc_subclassing_restricted` or its properties
 //     stop being overridable, this suite stops compiling rather than silently degrading.

@@ -7,11 +7,11 @@ import PackageDescription
 //  1. Those two are Xcode targets because they *need* to be: they link CRBridge, the
 //     vendored FreeRDP/WinPR dylibs and the self-built LGPL ffmpeg prefix, drive a real
 //     NSApplication, and carry the whole HEADER_SEARCH_PATHS / LD_RUNPATH_SEARCH_PATHS /
-//     hardened-runtime stanza that goes with that (App/project.yml:385-440). replay-diff
-//     needs exactly one dependency -- MacdowsCore, which is already a pure-Swift,
-//     zero-FreeRDP, zero-AppKit SwiftPM library -- so an Xcode target would buy nothing
-//     and cost a `xcodegen generate` (plus the maintainer's MACDOWS_SIGN_LOCAL overlay)
-//     on the critical path of an *offline* gate.
+//     hardened-runtime stanza that goes with that (the `bridge-smoke` and `window-smoke` targets
+//     of App/project.yml). replay-diff needs exactly one dependency -- MacdowsCore, which is
+//     already a pure-Swift, zero-FreeRDP, zero-AppKit SwiftPM library -- so an Xcode target would
+//     buy nothing and cost a `xcodegen generate` (plus the maintainer's MACDOWS_SIGN_LOCAL
+//     overlay) on the critical path of an *offline* gate.
 //  2. The Xcode project has no test bundle at all (see the App target's own note), and
 //     this lane's acceptance is unit tests -- five suites as originally scoped, more after
 //     three review rounds. A SwiftPM package gets `swift test --package-path Tools/replay-diff`

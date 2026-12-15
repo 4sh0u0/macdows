@@ -175,7 +175,7 @@ public struct DesktopUnionBoundsInPoints: Equatable, Sendable {
 ///
 /// Integers, not `Double`s, because the wire field is one: `DesktopWidth`/`DesktopHeight` are
 /// written as **UINT16** in the same TS_UD_CS_CORE block that carries the (orthogonal) scale
-/// hints (`ThirdParty/FreeRDP/libfreerdp/core/gcc.c:1432-1435` vs `:1502-1503`, ADR §0b).
+/// hints (`gcc_write_client_core_data` in `ThirdParty/FreeRDP/libfreerdp/core/gcc.c`, ADR §0b).
 public struct DesktopSizeInRemotePixels: Equatable, Sendable {
     public let width: Int
     public let height: Int
@@ -191,7 +191,7 @@ public struct DesktopSizeInRemotePixels: Equatable, Sendable {
     /// which this constant is refined rather than invented.
     ///
     /// Clamping here is not a cheap-insurance nicety. ADR §3 rule 3 traces the overflow path
-    /// through `WINPR_ASSERTING_INT_CAST` (`winpr/include/winpr/cast.h:99-119`) →
+    /// through `WINPR_ASSERTING_INT_CAST` (`winpr/include/winpr/cast.h`) →
     /// `WINPR_ASSERT_AT` → `winpr_internal_assert`, whose verbose branch is a `WINPR_NORETURN`
     /// export and whose enabling option defaults ON upstream
     /// (`ThirdParty/FreeRDP/cmake/CommonConfigOptions.cmake:15-18`) and is never disabled by
@@ -206,13 +206,13 @@ public struct DesktopSizeInRemotePixels: Equatable, Sendable {
 ///
 /// Deliberately a `struct` with no shared instance and no mutating API: M1's lane rules
 /// forbid a mutable or global topology, and for a good reason beyond tidiness --
-/// `RemoteWindowRegistry` today reads `NSScreen.screens.first` freshly at every call site
-/// (`:373-378`), so two conversions inside one logical operation can silently disagree if the
-/// screen layout changes between them. ADR §5 turns that into a load-bearing invariant: within
-/// one session the Y-flip anchor and the desktop size must come from the SAME topology read,
-/// and the session's snapshot is frozen at connect time. Passing one value through an
-/// operation is what makes that expressible; the screen-parameter observer (W1 deliverable 2)
-/// therefore produces NEW values rather than mutating a shared one.
+/// `RemoteWindowRegistry` used to read `NSScreen.screens.first` freshly at every call site (its
+/// former `primaryMonitorHeight` property), so two conversions inside one logical operation could
+/// silently disagree if the screen layout changed between them. ADR §5 turns that into a
+/// load-bearing invariant: within one session the Y-flip anchor and the desktop size must come from
+/// the SAME topology read, and the session's snapshot is frozen at connect time. Passing one value
+/// through an operation is what makes that expressible; the screen-parameter observer (W1
+/// deliverable 2) therefore produces NEW values rather than mutating a shared one.
 public struct DisplayTopology: Equatable, Sendable {
     /// One display in the local (Mac) screen layout: origin, size, scale, and whether it is
     /// the primary -- exactly the four fields ADR §2 rule 1 specifies, and the shape W4 fills
@@ -320,9 +320,9 @@ public struct DisplayTopology: Equatable, Sendable {
     /// migration -- `guard primaryMonitorHeight > 0` becomes `guard let topology`, with the
     /// same meaning and one fewer magic number. ADR §5.A.6 additionally forbids the collapse
     /// of that state into a `0 x 0` desktop size: 0/0 makes FreeRDP fall back to a 1024x768
-    /// desktop (`CRSession.h:285-286`), which is the original "invisible wall" fault. Because
-    /// this initializer rejects the empty list outright, `desktopSizeInRemotePixels` is
-    /// structurally incapable of being 0 in either dimension.
+    /// desktop (the `desktopWidth` docs in `CRSession.h`), which is the original "invisible wall"
+    /// fault. Because this initializer rejects the empty list outright,
+    /// `desktopSizeInRemotePixels` is structurally incapable of being 0 in either dimension.
     public init?(displays: [Display]) {
         guard !displays.isEmpty else { return nil }
         guard displays.allSatisfy(\.isUsable) else { return nil }
@@ -398,11 +398,11 @@ public struct DisplayTopology: Equatable, Sendable {
     ///
     /// This property is the ONLY way to obtain a `DisplayFlipAnchor` -- see that type's own doc
     /// comment for why that matters. The short version: a topology makes "union height"
-    /// available for the first time, and `WindowGeometry.swift`'s existing argument (`:61-74`,
-    /// restated as a ruling in ADR §4) is precisely that anchoring the flip on anything other
-    /// than the primary's height is wrong. Having the anchor be a nominal type with no public
-    /// initializer, and the union bounds be a type whose components are not `Double`, is ADR
-    /// §4.A.1/§4.A.2's requirement that the mistake not compile.
+    /// available for the first time, and `WindowGeometry.swift`'s existing argument (its
+    /// `Pure-function conversion` doc, restated as a ruling in ADR §4) is precisely that anchoring
+    /// the flip on anything other than the primary's height is wrong. Having the anchor be a
+    /// nominal type with no public initializer, and the union bounds be a type whose components
+    /// are not `Double`, is ADR §4.A.1/§4.A.2's requirement that the mistake not compile.
     public var flipAnchor: DisplayFlipAnchor {
         DisplayFlipAnchor(
             primaryHeightInPoints: primary.size.height,
@@ -495,10 +495,10 @@ public struct DisplayTopology: Equatable, Sendable {
     /// * **Rounding UP, not down.** ADR §3 rule 3: asking for extra pixels is reversible (the
     ///   server renders a column we do not show); asking for too few is not (that column falls
     ///   outside the desktop and the server clamps windows back inside -- a small-scale
-    ///   recurrence of the `CRSession.h:287-292` invisible wall). At `rasterScale ∈ {1,2}` with
-    ///   integer point coordinates rounding never occurs at all; it starts to matter only if a
-    ///   fractional mode such as 1.5x ever appears, and then the direction is the wall's
-    ///   presence or absence.
+    ///   recurrence of the invisible wall that the `desktopWidth` docs in `CRSession.h` describe).
+    ///   At `rasterScale ∈ {1,2}` with integer point coordinates rounding never occurs at all; it
+    ///   starts to matter only if a fractional mode such as 1.5x ever appears, and then the
+    ///   direction is the wall's presence or absence.
     /// * **Clamping to `DesktopSizeInRemotePixels.maxExtentInRemotePixels`** -- see that
     ///   constant's own note; out-of-range aborts the process in this repo's build.
     ///
@@ -676,15 +676,15 @@ extension DisplayTopology: CustomStringConvertible {
 /// The Y-flip anchor plus the remote-pixel/point ratio: everything `WindowGeometry` needs, and
 /// nothing it does not.
 ///
-/// THE POINT OF THIS TYPE IS ITS MISSING INITIALIZER. `WindowGeometry.swift:61-74` argues at
-/// length -- and ADR §4 rules -- that the flip must anchor on the PRIMARY display's height and
-/// never on the bounding height of the whole virtual desktop; before this milestone that was
-/// safe mostly because no caller had a union height lying around to get it wrong with.
-/// Introducing a topology value removes that accidental safety: a union height reads perfectly
-/// plausibly at a call site, and would be wrong on every multi-display layout while remaining
-/// exactly right on the single-display one that is the only thing anybody can test against
-/// today (`docs/plans/phase3.md:219`). A silent, untestable-in-practice wrong answer is the
-/// worst possible shape for that hazard.
+/// THE POINT OF THIS TYPE IS ITS MISSING INITIALIZER. The `Pure-function conversion` doc comment
+/// in `WindowGeometry.swift` argues at length -- and ADR §4 rules -- that the flip must anchor on
+/// the PRIMARY display's height and never on the bounding height of the whole virtual desktop;
+/// before this milestone that was safe mostly because no caller had a union height lying around to
+/// get it wrong with. Introducing a topology value removes that accidental safety: a union height
+/// reads perfectly plausibly at a call site, and would be wrong on every multi-display layout
+/// while remaining exactly right on the single-display one that is the only thing anybody can test
+/// against today (`docs/plans/phase3.md:219`). A silent, untestable-in-practice wrong answer is
+/// the worst possible shape for that hazard.
 ///
 /// So the closure has two halves, and ADR §4.A.1/§4.A.2 require both:
 ///  1. this type's memberwise initializer is `internal`, so outside the module the only way to
@@ -702,7 +702,7 @@ extension DisplayTopology: CustomStringConvertible {
 /// design target is that the *accidental* form does not compile, and it does not.
 public struct DisplayFlipAnchor: Equatable, Sendable {
     /// The primary display's height in mac points. Not the union's height; see this type's
-    /// own doc comment, `WindowGeometry.swift:61-74`, and ADR §4.
+    /// own doc comment, the `Pure-function conversion` doc in `WindowGeometry.swift`, and ADR §4.
     public let primaryHeightInPoints: Double
 
     /// Remote pixels per mac point -- the topology's `rasterScale` (ADR §2 rule 2).

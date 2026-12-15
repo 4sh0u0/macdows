@@ -3,7 +3,7 @@ import MacdowsCore
 
 // adr/0019 §2 lane C (owner ruling R-3 = K). The product half of "a reconnect is a new session,
 // so it gets a new snapshot" -- the three assignments the App's connect path already makes from
-// one `NSScreen` read, lifted out of `AppDelegate.connect()`'s inline body into a named function
+// one `NSScreen` read, lifted out of `AppDelegate.beginSession`'s inline body into a named function
 // a reconnect can call too.
 //
 // WHY THIS EXISTS AS A SEPARATE FILE RATHER THAN AS A METHOD ON `AppDelegate`. The caller that
@@ -36,7 +36,7 @@ enum ReconnectTopologyRefresh {
     /// Freezes a new session snapshot, assigns what the next `-start` will send from it, and hands
     /// back the provider the registry should read for the connection about to begin.
     ///
-    /// Line for line the same work as the App's connect path (`AppDelegate.connect()`), with one
+    /// Line for line the same work as the App's connect path (`AppDelegate.beginSession`), with one
     /// addition that only a REUSED `CRSession` needs -- see `advertisedDesktopScaleFactor` below.
     ///
     /// ## What each step is, and which rule owns it
@@ -47,7 +47,7 @@ enum ReconnectTopologyRefresh {
     ///    `nil` means no usable display.
     /// 2. The desktop pair — §3 rule 3's `desktopSizePx`, in remote pixels. NOTHING is assigned
     ///    when there is no usable display (§5.A.6): `0 x 0` makes FreeRDP fall back to a 1024x768
-    ///    desktop (`CRSession.h:285-286`), which is the original invisible-wall fault under a new
+    ///    desktop (`CRSession.desktopWidth`), which is the original invisible-wall fault under a new
     ///    name. On a reconnect that means the connection keeps the size the previous freeze gave
     ///    it — stale, and reported as such by the provider's own log line, rather than silently
     ///    wrong. `UInt32(clamping:)` cannot actually clamp (`DisplayTopology` guarantees

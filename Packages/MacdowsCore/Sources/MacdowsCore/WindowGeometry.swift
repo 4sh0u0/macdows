@@ -226,12 +226,12 @@ public enum WindowGeometry {
 //
 // Four `primaryMonitorHeight: Double` entry points lived here, `@available(*, deprecated)`, from
 // wave 1 until wave 3. They existed only so the tree kept building across the wave boundary: the
-// `window-smoke` target compiles `RemoteWindowRendering` too (`App/project.yml:395-397`), so
-// removing the bare-`Double` entries in wave 1 would have broken wave 2's full-build gate with an
-// error no wave-2 lane owned a file to fix. ADR-0015 §9's L9 row assigned the deletion to the lane
-// that migrated the last call site (`Tools/window-smoke/main.swift`'s `evaluateMoveResizeLeg`),
-// and this is that deletion; a repo-wide grep over `App/`, `Packages/`, `Tools/` and `Scripts/`
-// found no remaining caller first.
+// `window-smoke` target compiles `RemoteWindowRendering` too (its `sources` in `App/project.yml`),
+// so removing the bare-`Double` entries in wave 1 would have broken wave 2's full-build gate with
+// an error no wave-2 lane owned a file to fix. ADR-0015 §9's L9 row assigned the deletion to the
+// lane that migrated the last call site (`Tools/window-smoke/main.swift`'s
+// `evaluateMoveResizeLeg`), and this is that deletion; a repo-wide grep over `App/`, `Packages/`,
+// `Tools/` and `Scripts/` found no remaining caller first.
 //
 // The point of recording it here rather than deleting silently: with the shims gone, **there is
 // no longer any way in this package to reach the Y flip with a bare length**. `DisplayFlipAnchor`

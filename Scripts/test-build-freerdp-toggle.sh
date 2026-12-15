@@ -11,8 +11,8 @@
 #
 # Needs the script's own prerequisites (cmake, ninja, jq, shasum, git, the pinned submodule at
 # the lock commit); CRDP_WITH_FFMPEG=0 keeps it independent of a self-built ffmpeg prefix. Where a
-# prerequisite is missing (Tier 1's ubuntu runner has no ninja) it says SKIP and exits 0 -- the
-# pin is a macOS developer-machine check, run before pushing a build-script change.
+# prerequisite is missing it says SKIP and exits 0; Tier 1 installs ninja-build and its Patch queue
+# validation step fails on a line starting with SKIP. Run it before pushing a build-script change.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"

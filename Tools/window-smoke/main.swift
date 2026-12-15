@@ -469,7 +469,7 @@ struct GfxTargetHintTally {
 /// map order's own unit, `crdpq.h`); an `NSWindow`'s content backing size is **backing px** =
 /// mac pt x that window's `backingScaleFactor`. adr/0015 §1's identity `remote px == backing px`
 /// is exactly the claim these two numbers test, and today nothing enforces it: the layer's
-/// `contentsGravity = .resize` (`RemoteWindow.swift:420`) stretches a remote-px raster into
+/// `contentsGravity = .resize` (`RemoteWindow.swift`) stretches a remote-px raster into
 /// whatever backing store AppKit gave the view, so on a 2x display the two differ by exactly the
 /// `backingScaleFactor` and the picture is silently upsampled rather than sharp.
 ///
@@ -478,7 +478,7 @@ struct GfxTargetHintTally {
 ///    is 1, so backing px and mac pt are the same number and the identity holds trivially.
 ///  * **2x display: RED, and that RED is the deliverable** — it is 验收-真机-1 itself
 ///    (`docs/plans/phase3.md:130`: "今天必红、转绿即交付"). `RemoteWindow.present`'s own W3-TRIGGER
-///    note (`RemoteWindow.swift:1120-1129`) names the mechanism and the factor: moving the window
+///    note (`W3 TRIGGER` in `RemoteWindow.swift`) names the mechanism and the factor: moving the window
 ///    onto a Retina display makes `backingPixelsPerPoint != 1` while `remotePixelsPerPoint` stays
 ///    1 (`DisplayScale.retinaBackingOnly`), "and it is the `backingScaleFactor` factor phase3.md §1
 ///    F1 names; the 'red today, green on delivery' assertion … is the measurement for THIS
@@ -2921,7 +2921,7 @@ enum WindowSmokeGateSelfTest {
         for (condition, name) in LabChannelKnobs.selfTestCases() { expect(condition, name) }
 
         print("[selftest] overall: \(ok ? "PASS" : "FAIL")")
-        // rev-L9 M-4: `Scripts/run-window-smoke.command:192-193` records `DONE exit=<rc>` via `launcher_done` and its callers
+        // rev-L9 M-4: the `launcher_done "$BIN_RC"` line of `Scripts/run-window-smoke.command` records `DONE exit=<rc>` and its callers
         // read that line as the whole verdict. A `WINDOW_SMOKE_SELFTEST=1` leaked into the
         // launcher's environment would therefore print `DONE exit=0` for a run that connected to
         // nothing -- and both modes end in a line matching `overall: PASS`. The banner is the
@@ -3267,7 +3267,7 @@ let workAreaKnobEnabled = WorkAreaKnob.isEnabled(ProcessInfo.processInfo.environ
 // `NSHomeDirectory() + "/.config/macdows/host.env"` while LabBoundary located ITS file through
 // $HOME, so a redirected HOME sent the two halves of one gate decision to two different homes
 // (MacdowsPaths' doc comment has the measurement and the four reasons the reconciled order is
-// the $HOME-preferring one -- which is also what run-window-smoke.command:125 and lib.sh:57 use,
+// the $HOME-preferring one -- which is also what run-window-smoke.command and lib.sh use,
 // so the launcher and this binary now read one file by construction). The precedence had been a
 // four-line local function duplicated verbatim in Tools/bridge-smoke/GateShim.swift. Neither
 // resolved path nor any credential changes in the default environment; what changes is that
@@ -5436,7 +5436,7 @@ final class WindowSmokeDelegate: NSObject, NSApplicationDelegate {
     /// the anchor and the desktop size from one read only because this runs first.
     ///
     /// `nil` return = no usable display, and then **nothing is assigned** (§5.A.6): `0 x 0` would
-    /// make FreeRDP fall back to a 1024x768 desktop (`CRSession.h:285-286`), which is the original
+    /// make FreeRDP fall back to a 1024x768 desktop (`CRSession.desktopWidth`), which is the original
     /// invisible-wall fault under a new name. On a reconnect that means the connection keeps the
     /// size the previous freeze gave it -- stale, and said so on the line below, rather than
     /// silently wrong.
@@ -5460,7 +5460,7 @@ final class WindowSmokeDelegate: NSObject, NSApplicationDelegate {
             // (`0 < value <= maxExtentInRemotePixels`), the override by `DeclaredDesktopOverride.parse`'s
             // identical ceiling (review r1 I-3). `UInt32(clamping:)` stays so that if either bound is
             // ever relaxed the connect path degrades instead of trapping. Same shape as
-            // `AppDelegate.swift:264-265`, deliberately.
+            // `AppDelegate.beginSession`'s, deliberately.
             session.desktopWidth = UInt32(clamping: toServer.width)
             session.desktopHeight = UInt32(clamping: toServer.height)
             // Evidence is READ BACK from the session, not copied from the knob: had the two lines
@@ -5780,7 +5780,7 @@ final class WindowSmokeDelegate: NSObject, NSApplicationDelegate {
             // TARGET size was. `CRDPEventKindSurfaceMapped` covers both PDU variants, and the
             // plain one reports `(0, 0)` -- the sentinel, handled inside the tally, never treated
             // as a 0x0 observation. MEASUREMENT ONLY: nothing downstream may branch on this in M1
-            // (`CRSession.h:230-233`), and nothing here does -- it feeds one summary line.
+            // (CRSession.h, "OBSERVATION ONLY for now"); nothing here does -- it feeds one summary line.
             if event.kind == .surfaceMapped {
                 self.gfxTargetHints.record(
                     targetWidthInRemotePixels: event.targetWidth,

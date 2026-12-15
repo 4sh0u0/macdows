@@ -113,6 +113,9 @@
 #
 # Environment: CHECKPOINT_TIMEOUT_ETW_OPEN / _SMOKE / _ETW_DONE / _RELAY override the four wait
 # ceilings in seconds (see cp_timeout, near the bottom, for the defaults and why they are knobs).
+# -u only, on purpose: no -e. Measured on a stand-in of cp_on_exit (bash 3.2.57 and 5.3.20): with -u alone
+# a top-level, in-function or assignment unbound-variable death ends with status 1 on both; adding -e made
+# 3.2.57 read $?=0 in the trap and end with status 0 there (5.3.20 still 1). Re-measure before adding -e.
 set -u
 LAB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$LAB/../.." && pwd)"

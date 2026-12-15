@@ -412,13 +412,13 @@ targets:
     deploymentTarget: "14.0"
     sources:
       # adr/0019 §2 lane B: SessionControl is deliberately absent, and this list is pinned
-      # for equality by MacdowsAppTests/ReconnectSemanticsPinTests.swift. This fixture is
-      # the only reconnect driver in the tree — it tears a session down and restarts it once
-      # per soak cycle, on its own schedule, and its clean / leftoverWindows / freezeCount
-      # assertions are written against exactly that sequence. Linking ReconnectDriver in here
-      # would put a second driver in the same binary, reacting to the very disconnect this
-      # one caused. Leaving the directory out makes that impossible at link time rather than
-      # by anyone's discipline.
+      # for equality by MacdowsAppTests/ReconnectSemanticsPinTests.swift. The app has a reconnect
+      # driver of its own; this fixture is the only one in THIS binary — it tears a session down
+      # and restarts it once per soak cycle, on its own schedule, and its clean / leftoverWindows /
+      # freezeCount assertions are written against exactly that sequence. Linking ReconnectDriver
+      # in here would put a second driver in the same binary, reacting to the very disconnect this
+      # one caused. Leaving the directory out makes that impossible at link time rather than by
+      # anyone's discipline.
       - path: ../Tools/window-smoke
       - path: RemoteWindowRendering
     settings:

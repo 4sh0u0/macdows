@@ -1,8 +1,8 @@
 name: Tier 1
 
-# Tier 1 per adr/0006 §6: every push, ubuntu, 1x cost, 1-2 minutes. Cheap, static
-# checks only — no compilation. The macOS/FreeRDP-build Tier 2 is a separate,
-# selectively-triggered workflow: .github/workflows/tier2.yml (see adr/0006 §6).
+# Tier 1 per adr/0006 §6: every push, ubuntu, 1x cost, 1-2 minutes (the ADR's figure; the job's
+# timeout-minutes comment below has the current scale). Cheap, static checks only — no compilation.
+# The macOS/FreeRDP-build Tier 2 is a separate, selectively-triggered workflow: .github/workflows/tier2.yml.
 
 on:
   push:
@@ -58,9 +58,9 @@ jobs:
         #
         # These globs are NOT recursive: `Scripts/*.sh` does not descend into Scripts/lab/,
         # so the lab harness needed its own pair when it was promoted into the tracked tree
-        # (2026-09-01). Any future Scripts/<subdir>/ needs adding here too -- a shell script
-        # that no one checks is exactly the one that breaks in the field.
-        run: shellcheck -S style Scripts/*.sh Scripts/*.command Scripts/lab/*.sh Scripts/lab/*.command
+        # (2026-09-01). Any shell script outside these globs, e.g. Tools/host-agent/probe.sh
+        # (listed by path), needs adding here too -- one that no one checks breaks in the field.
+        run: shellcheck -S style Scripts/*.sh Scripts/*.command Scripts/lab/*.sh Scripts/lab/*.command Tools/host-agent/probe.sh
 
       - name: gitleaks
         uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
