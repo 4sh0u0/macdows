@@ -52,6 +52,7 @@ if [ "${1:-}" = "--keep" ]; then KEEP=1; fi
 
 PASSES=0
 FAILURES=0
+CASES_RUN=0
 CASE=''
 pass() { printf 'PASS  %s\n' "$*"; PASSES=$((PASSES + 1)); }
 fail() { printf 'FAIL  %s\n' "$*"; FAILURES=$((FAILURES + 1)); }
@@ -357,6 +358,7 @@ reset_stubs() {
 
 begin() { # <slug> <description>
 	CASE="$1"
+	CASES_RUN=$((CASES_RUN + 1))
 	printf -- '--- case %s: %s\n' "$1" "$2"
 	reset_stubs
 	home_ok
@@ -1087,10 +1089,20 @@ done
 
 # ------------------------------------------------------------------------------------------
 
+# Every case must have started: begin() counts them, and a case block that is deleted, or that
+# sits behind a branch that is never taken, would otherwise leave the PASS line below claiming a
+# case count the run never reached. The count sees begin() calls only: a case whose body is emptied
+# after begin(), an early `exit 0` after a begin() (the summary and this check never run), and a
+# hard-set counter all pass unnoticed.
+EXPECTED_CASES=30
+if [ "$CASES_RUN" -ne "$EXPECTED_CASES" ]; then
+	fail "case count: $CASES_RUN cases began, expected $EXPECTED_CASES -- a case block is missing, duplicated, or was never reached"
+fi
+
 printf '\n'
 printf -- '---------------------------------------------------------------------\n'
 if [ "$FAILURES" -eq 0 ]; then
-	printf 'OFFLINE GUARD TEST: PASS -- %s assertions, 30 cases (27 pins + 3 mutation proofs)\n' "$PASSES"
+	printf 'OFFLINE GUARD TEST: PASS -- %s assertions, %s cases (27 pins + 3 mutation proofs)\n' "$PASSES" "$CASES_RUN"
 	exit 0
 fi
 printf 'OFFLINE GUARD TEST: FAIL -- %s failed, %s passed\n' "$FAILURES" "$PASSES"

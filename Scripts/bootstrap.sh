@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # bootstrap.sh: one-time / idempotent environment setup.
-#   - checks brew dependencies (cmake, ninja, xcodegen, jq), installs any that are missing
+#   - checks brew dependencies (cmake, ninja, xcodegen, jq, pkg-config), installs any that are missing
 #   - initializes the ThirdParty/FreeRDP submodule
 #   - verifies the submodule's checked-out commit matches deps/freerdp.lock
-#   - builds OpenSSL + FreeRDP, then runs `xcodegen generate`
+#   - builds OpenSSL, then FFmpeg (skipped when CRDP_WITH_FFMPEG=0), then FreeRDP, and runs
+#     `xcodegen generate`
 #
 # End to end, this is "clean checkout -> one command -> buildable Xcode project": after
 # this script, `xcodebuild -project App/Macdows.xcodeproj -scheme Macdows build`

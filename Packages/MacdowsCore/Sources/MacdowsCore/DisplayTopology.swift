@@ -16,7 +16,7 @@ import Foundation
 // WHY A VALUE AND NOT A LOOKUP: phase3.md §1 F1 records that the whole geometry chain has no
 // "scale" dimension at all -- the four functions take one `Double` and do a Y flip, and the
 // height they are handed comes from `NSScreen.screens.first` at the call site
-// (`App/RemoteWindowRendering/RemoteWindowRegistry.swift:373-378`). Two separate defects hide
+// (the former `primaryMonitorHeight` property of `App/RemoteWindowRendering/RemoteWindowRegistry.swift`). Two separate defects hide
 // in that shape: (a) only the FIRST screen is ever consulted, so the charter's
 // "request the desktop size as the union of all local screens" constraint -- in force since
 // Phase 1 per `ARCHITECTURE.md:38`, never implemented (F3) -- has nowhere to be expressed;
@@ -311,10 +311,12 @@ public struct DisplayTopology: Equatable, Sendable {
     /// mattering being hypothetical the moment a fixture or a future collector gets it wrong,
     /// which would otherwise yield a green, self-consistent, wrong scenario table.
     ///
-    /// `nil` is a REAL state, not defensive noise: `RemoteWindowRegistry.swift:983-995`
-    /// already documents and handles the empty-`NSScreen.screens` case (headless, or every
-    /// display asleep) by skipping window positioning rather than computing a bogus
-    /// coordinate. Making the topology failable is how that existing guard survives the
+    /// `nil` is a REAL state, not defensive noise: `RemoteWindowRegistry.swift`'s `handleWindowOrder`
+    /// already documents and handles the case where `sessionTopologyOrWarn()` returns `nil` (the
+    /// topology frozen at connect or reconnect is `nil`: no provider was injected, or the provider
+    /// reported no usable display -- headless, or every display asleep) by skipping
+    /// window positioning rather than computing a bogus coordinate. Making the topology
+    /// failable is how that existing guard survives the
     /// migration -- `guard primaryMonitorHeight > 0` becomes `guard let topology`, with the
     /// same meaning and one fewer magic number. ADR §5.A.6 additionally forbids the collapse
     /// of that state into a `0 x 0` desktop size: 0/0 makes FreeRDP fall back to a 1024x768
@@ -364,7 +366,8 @@ public struct DisplayTopology: Equatable, Sendable {
     /// different scales simply cannot be expressed. Taking the primary's scale keeps the flip
     /// anchor and the raster in the same space -- the primary is where the two coordinate
     /// systems share their origin (ADR §4) and it is already the project's definition of "the"
-    /// screen (`RemoteWindowRegistry.swift:373-377`).
+    /// screen (the former `primaryMonitorHeight` doc comment in `RemoteWindowRegistry.swift`, which chose
+    /// `NSScreen.screens.first` over `NSScreen.main`).
     ///
     /// Mapping each display by its OWN scale instead -- the shape this file carried before
     /// r1 review -- looks more faithful and is not: two physically coincident edges on
@@ -729,7 +732,7 @@ public struct DisplayFlipAnchor: Equatable, Sendable {
 ///
 /// A provider returns `nil` for the same reason `DisplayTopology.init(displays:)` is failable:
 /// "no usable display" is a state that genuinely occurs (headless, all displays asleep) and
-/// that `RemoteWindowRegistry.swift:983-995` already handles by declining to position windows.
+/// that `RemoteWindowRegistry.swift`'s `handleWindowOrder` already handles, when `sessionTopologyOrWarn()` returns `nil`, by declining to position windows.
 /// ADR §5.A.6 adds the hard part -- in that state the desktop size must not be sent at all,
 /// never as `0 x 0`.
 ///

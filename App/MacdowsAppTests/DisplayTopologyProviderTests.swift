@@ -1,4 +1,5 @@
 import AppKit
+import Foundation
 import MacdowsCore
 import Testing
 
@@ -18,6 +19,20 @@ import Testing
 //    (`observerAfterFreezeReportsUnchangedLayoutAsNotStale`), which still kills the
 //    `!=` -> `==` mutation on the comparison inside `DisplayTopology.connectedDesktopSizeIsStale`,
 //    the MacdowsCore member that `screenParametersDidChange` calls for its verdict.
+//  * That call's WIRING is held as source text, not as behaviour:
+//    `providerCallsTheStaleVerdictOnceWithTheFrozenSizeAndTheLiveLayout` (below) reads
+//    `DisplayTopologyProvider.swift`, drops whole-line comments, folds whitespace, and requires
+//    exactly one `DisplayTopology.connectedDesktopSizeIsStale(` whose whole argument list is
+//    `session: sessionDesktopSize, current: current`. It guards what the true-branch note above
+//    leaves unreachable at run time (`sessionDesktopSize` is `private(set)` and the screen read
+//    is the real `NSScreen.screens`): an argument replaced by `nil`, the call deleted or
+//    repeated, another member called instead. It does NOT guard what the two arguments hold at
+//    run time, or what is done with the verdict afterwards (a string literal spelling the whole
+//    call, a local that shadows `sessionDesktopSize`, a negated or dead-branch call all stay
+//    green). A trailing or block comment that repeats the call turns it red, and so do some
+//    layout changes that mean nothing: the call on one line, a trailing comma, a space before
+//    the `(`, or any trailing comment on the argument lines; a line break between arguments, or
+//    indentation, alone does not. It is a text pin, not a behaviour case.
 //  * `RemoteWindowRegistry` / `RemoteWindow`: every decision seam in both is `private`. An
 //    UNSTARTED `CRSession` is enough to drive the registry headless
 //    (`RemoteWindowRegistryLeftBorderTests`, 2026-09-05: `initWithHost:` only allocates queues),
@@ -43,6 +58,34 @@ import Testing
 //    genuinely pins on this machine is the size mapping. The family reds only on
 //    multi-display or 2x hardware; registered, not solved -- no injection seam exists
 //    without the refactor D7 forbids.
+
+/// `DisplayTopologyProvider.swift` with every whole-line comment dropped (a line whose first
+/// non-blank characters are `//`, so `///` lines too) and whitespace folded: the lines are joined
+/// with one space and every run of whitespace becomes one space. Same two steps as
+/// `securitySource(_:)` in SecurityStoreTests.swift (comment lines dropped) and `source(_:)` in
+/// ReconnectTopologyOrderPinTests.swift (whitespace folded); both are file-private, so this is a
+/// separate minimal copy.
+private func providerCodeFolded() throws -> String {
+    let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+    let raw = try String(
+        contentsOf: root.appendingPathComponent("App/RemoteWindowRendering/DisplayTopologyProvider.swift"),
+        encoding: .utf8
+    )
+    return raw.split(separator: "\n", omittingEmptySubsequences: false)
+        .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+        .joined(separator: " ")
+        .split(whereSeparator: { $0.isWhitespace })
+        .joined(separator: " ")
+}
+
+/// Non-overlapping count, the same expression as `occurrences(of:in:)` in
+/// ReconnectTopologyOrderPinTests.swift.
+private func providerPinOccurrences(of needle: String, in haystack: String) -> Int {
+    haystack.components(separatedBy: needle).count - 1
+}
 
 @MainActor
 @Suite("DisplayTopologyProvider")
@@ -171,5 +214,35 @@ struct DisplayTopologyProviderTests {
         #expect(empty.currentTopologyIsEmpty)
         #expect(empty.description.contains("<no usable display>"))
         #expect(empty.description.contains("stale=false"))
+    }
+
+    /// Source-text pin for the one decision `screenParametersDidChange` makes (see the wiring bullet
+    /// in the file header). After whole-line comments are dropped and whitespace is folded, the
+    /// provider's code must contain exactly one call of the Core verdict, and that call's whole
+    /// argument list must be the frozen `sessionDesktopSize` as `session:` and the freshly read
+    /// layout as `current:`. The call is written over three lines in the source; folded, it is the
+    /// `call` needle below, with a space just inside the parentheses. The selector spelling that the
+    /// explanatory comment above the call uses cannot match: that comment is a dropped line (which is
+    /// the whole reason for the first two needles) and, for the `call` needle only, the selector has
+    /// no space after its `(`.
+    ///
+    /// MUST-RED for: `nil` or any other expression in either argument position, the call replaced
+    /// by a constant, the call repeated, another member called. (Swapping the two arguments is not
+    /// listed: their types differ, so it most likely does not compile; that was not verified by
+    /// compiling.)
+    /// Registered limits: a trailing or block comment repeating the call is counted (red); a call
+    /// laid out on one line, with a trailing comma, with a space before the `(`, or with any
+    /// trailing comment on the argument lines is not the needle (red); a call whose result is
+    /// discarded, negated or put in a dead branch, a string literal spelling the whole call, and a
+    /// local that shadows `sessionDesktopSize` all stay green.
+    @Test func providerCallsTheStaleVerdictOnceWithTheFrozenSizeAndTheLiveLayout() throws {
+        let code = try providerCodeFolded()
+        let call = "DisplayTopology.connectedDesktopSizeIsStale( session: sessionDesktopSize, current: current )"
+        #expect(providerPinOccurrences(of: "DisplayTopology.connectedDesktopSizeIsStale(", in: code) == 1,
+                "the Core verdict is called in exactly one place")
+        #expect(providerPinOccurrences(of: "connectedDesktopSizeIsStale(", in: code) == 1,
+                "no second call under another qualifier")
+        #expect(providerPinOccurrences(of: call, in: code) == 1,
+                "the call's arguments are the frozen size and the layout just read")
     }
 }

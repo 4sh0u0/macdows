@@ -596,8 +596,8 @@ struct DisplayTopologyTests {
     }
 
     /// The `nil` case is a real state, not merely a defensive one:
-    /// `RemoteWindowRegistry.swift:983-995` already declines to position windows when
-    /// `NSScreen.screens` is empty. This asserts the replacement guard has the same shape --
+    /// `RemoteWindowRegistry.swift`'s `handleWindowOrder` already declines to position windows when
+    /// `sessionTopologyOrWarn()` returns `nil` (the topology frozen at connect is `nil`). This asserts the replacement guard has the same shape --
     /// `guard let topology` instead of `guard primaryMonitorHeight > 0`.
     @Test("the empty-screen-list case is representable as nil, matching the registry's existing headless guard")
     func headlessIsRepresentable() {
