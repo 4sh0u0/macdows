@@ -473,17 +473,17 @@ public enum LabBoundary {
     ///    with no quotes. This one runs the *other* way and is the reason the list above is
     ///    spelled out rather than gestured at. To `sh` that line is an assignment prefix on the
     ///    command `b/24`, which does not exist: the source fails, the assignment never reaches
-    ///    the shell's own environment, `nets` collapses to empty and `lib.sh:81-84` refuses
-    ///    *everything*, including hosts inside `a/24`. `EnvFile` keeps the whole right-hand
-    ///    side, `Segment.parseList` splits it on whitespace, and both segments are enforced
-    ///    here. **This behaviour is chosen, not inherited** (`unquotedSegmentListIsEnforced`
-    ///    pins it): the segments enforced are exactly the ones the maintainer typed, so nothing
-    ///    outside their own boundary file is ever reachable — the divergence is "the mirror
-    ///    still works where the authority gives up", and the alternative (refusing a
-    ///    syntactically fine list because of a missing pair of quotes) would train a maintainer
-    ///    to distrust the gate rather than the file. The canonical file is quoted, and
-    ///    `lib.sh`'s blanket refusal makes the unquoted form self-correcting the moment any
-    ///    shell-side step runs.
+    ///    the shell's own environment, `nets` collapses to empty and `crdp_assert_lab_boundary`
+    ///    refuses *everything* with "boundary file defines no allowed segments", including
+    ///    hosts inside `a/24`. `EnvFile` keeps the whole right-hand side, `Segment.parseList`
+    ///    splits it on whitespace, and both segments are enforced here. **This behaviour is
+    ///    chosen, not inherited** (`unquotedSegmentListIsEnforced` pins it): the segments
+    ///    enforced are exactly the ones the maintainer typed, so nothing outside their own
+    ///    boundary file is ever reachable — the divergence is "the mirror still works where
+    ///    the authority gives up", and the alternative (refusing a syntactically fine list
+    ///    because of a missing pair of quotes) would train a maintainer to distrust the gate
+    ///    rather than the file. The canonical file is quoted, and `lib.sh`'s blanket refusal
+    ///    makes the unquoted form self-correcting the moment any shell-side step runs.
     /// 3. **A non-UTF-8 boundary file** refuses here as `boundaryFileUnreadable`, where `lib.sh`
     ///    would source the bytes, get nothing usable and refuse as "defines no allowed
     ///    segments". Both refuse; only the reason category differs.

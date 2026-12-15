@@ -356,9 +356,19 @@ reset_stubs() {
 	export LABTEST_CLIENT_LINE=''
 }
 
+MUTANTS_RUN=0  # counted in begin() below
+check_count() { # <what> <got> <want> <hint>: records one failure unless got equals want
+	if [ "$2" -ne "$3" ]; then
+		fail "case count: $2 $1, expected $3 -- $4"
+	fi
+}
+
 begin() { # <slug> <description>
 	CASE="$1"
 	CASES_RUN=$((CASES_RUN + 1))
+	case "$1" in
+	*-mutant) MUTANTS_RUN=$((MUTANTS_RUN + 1)) ;; # the mutation proofs are told apart by their slug
+	esac
 	printf -- '--- case %s: %s\n' "$1" "$2"
 	reset_stubs
 	home_ok
@@ -1089,20 +1099,31 @@ done
 
 # ------------------------------------------------------------------------------------------
 
-# Every case must have started: begin() counts them, and a case block that is deleted, or that
-# sits behind a branch that is never taken, would otherwise leave the PASS line below claiming a
-# case count the run never reached. The count sees begin() calls only: a case whose body is emptied
-# after begin(), an early `exit 0` after a begin() (the summary and this check never run), and a
-# hard-set counter all pass unnoticed.
-EXPECTED_CASES=30
-if [ "$CASES_RUN" -ne "$EXPECTED_CASES" ]; then
-	fail "case count: $CASES_RUN cases began, expected $EXPECTED_CASES -- a case block is missing, duplicated, or was never reached"
+# Every case must have started: begin() counts them, and counts apart the ones whose slug ends in
+# -mutant (the mutation proofs), because a case block that is deleted, or that sits behind a
+# branch that is never taken, would otherwise leave the PASS line below claiming a case count the
+# run never reached. The two expected numbers are written here once and the total is their sum;
+# the PASS line prints the counted numbers, which the two checks hold to them. A mutation proof
+# whose slug does not end in -mutant is counted as a pin, and the check then reports the mutation
+# proofs one short. The count sees begin() calls only: a case whose body is emptied after begin(),
+# an early `exit 0` after a begin() (the summary and this check never run), and a hard-set
+# counter all pass unnoticed. Deleting a check_count call, or the self-test, also passes
+# unnoticed. check_count is tried on made-up numbers first: an equal count must print nothing and
+# leave FAILURES as it is, a short or an extra one must add one to it; each try runs in a command
+# substitution, so this run's counters stay untouched.
+EXPECTED_PINS=27
+EXPECTED_MUTANTS=3
+EXPECTED_CASES=$((EXPECTED_PINS + EXPECTED_MUTANTS))
+if [ "$(check_count x 30 30 h; echo "$FAILURES")" != "$FAILURES" ] || [ "$(check_count x 29 30 h > /dev/null; echo "$FAILURES")" -ne $((FAILURES + 1)) ] || [ "$(check_count x 31 30 h > /dev/null; echo "$FAILURES")" -ne $((FAILURES + 1)) ]; then
+	fail "count self-test: check_count must stay silent on an equal count and record a failure on a short or an extra one"
 fi
+check_count 'cases began' "$CASES_RUN" "$EXPECTED_CASES" 'a case block is missing, duplicated, or was never reached'
+check_count 'mutation proofs began' "$MUTANTS_RUN" "$EXPECTED_MUTANTS" 'a mutation proof is missing or duplicated, or a case gained or lost the -mutant slug ending'
 
 printf '\n'
 printf -- '---------------------------------------------------------------------\n'
 if [ "$FAILURES" -eq 0 ]; then
-	printf 'OFFLINE GUARD TEST: PASS -- %s assertions, %s cases (27 pins + 3 mutation proofs)\n' "$PASSES" "$CASES_RUN"
+	printf 'OFFLINE GUARD TEST: PASS -- %s assertions, %s cases (%s pins + %s mutation proofs)\n' "$PASSES" "$CASES_RUN" "$((CASES_RUN - MUTANTS_RUN))" "$MUTANTS_RUN"
 	exit 0
 fi
 printf 'OFFLINE GUARD TEST: FAIL -- %s failed, %s passed\n' "$FAILURES" "$PASSES"

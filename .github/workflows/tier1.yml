@@ -18,11 +18,13 @@ concurrency:
 jobs:
   tier1:
     runs-on: ubuntu-latest
-    # 10, not 5: the offline suites alone take ~4.5 min on ubuntu-latest (checkpoint lane ~100 s,
-    # ETW capture ~46 s since the 15 s dial-bound cases, display-mode 40-60 s), and run 35317795132
-    # (2026-09-18) was cancelled at 5:01 with every step green. A job-level timeout ends as
+    # 15, not 10: run 49545350711 (2026-12-15) took 8:42 job time on ubuntu-latest, and that day's
+    # eight runs took 8:09 to 9:09 whole-run, queueing included. In run 49545350711 the relay suite
+    # took 170 s, the checkpoint lane 147 s, ETW capture 51 s and display-mode 45 s, leaving that
+    # run 1:18 under a 10-minute limit; run 35317795132 (2026-09-18) was cancelled at 5:01
+    # under the then-5-minute limit with every step green. A job-level timeout ends as
     # "cancelled", not "failure" -- read a cancelled run as a timeout first.
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       # Pinned to commit SHA, not a mutable tag, per project policy on supply-chain
       # pinning for third-party Actions. Version in the trailing comment for humans.

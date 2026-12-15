@@ -426,6 +426,12 @@ extension BridgeExecWitnessPinTests {
         + "byteCount, CRDPQ_TEXT_BUF_SIZE - 1, (int)(packed == CRDPQ_EXECUTE_SET_EMBEDDED_NUL));"
 
     /// `-executeProgram:` as it stood at main `3b0bdb2`, comments included, whitespace folded.
+    /// This pin compares comments too, so editing a comment inside that method also turns it red,
+    /// not only a change to its code. To change the method on purpose, in the same commit replace
+    /// the literal below with the new folded text and record here why, as the `RE-FROZEN by ...`
+    /// paragraphs in `AppDelegateAutolaunchPinTests` do. Folding is `bridgeFolded` (whitespace runs
+    /// become one space, none at either end); `functionBody` takes the file's text from the signature
+    /// through the first line that is exactly `}`, and nothing is stripped before the compare.
     private static let executeProgramBodyFolded =
         #"- (void)executeProgram:(NSString *)program { if (!_outboundQueue) return; CrdpCommand cmd; "#
         + #"memset(&cmd, 0, sizeof(cmd)); cmd.type = CRDPQ_CMD_EXECUTE; const char *utf8 = program.UTF8String; "#

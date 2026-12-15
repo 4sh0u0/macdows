@@ -15,6 +15,21 @@
 #     trap is installed, the first code lines after the trap (the start of the loop that runs
 #     `git apply --check` on each patch), `done` as the code line before the last line, and the
 #     sentinel set on the very last line;
+#   - a closed grammar on build-freerdp.sh, 23 gates, each one case: a lexer (scan_view) reads the
+#     file line by line into a view (comments and the text inside quotes dropped, here-document
+#     bodies emptied) and the gates allow only listed shapes: no here-document, $'...', $"...",
+#     backquote, carriage return, NUL byte, glued empty quotes, or a builtin that runs code from
+#     data or changes the shell (eval, alias, unset ...); trap, set, source, exit, local and
+#     arithmetic ($((, ((, $[, [[, let, a subscript of one level of brackets on the left of = or +=,
+#     and a [ in a compound assignment) only where the script has them now; export, read, printf
+#     and ${...} only in listed shapes; a function definition (a word of anything but blanks and ; & | ( ) < > =,
+#     then ( ) with or without blanks) only for the two functions there are now; the names of the
+#     sentinel and the function on a fixed number of lines; no command word that starts with a
+#     quote or $; the code lines from the early exit for a built config through the loop that
+#     applies the patches (the frame) once and in order; and the lines above the sentinel's start
+#     parsed by /bin/bash -n (parsed, never executed), so no compound command or operator is left
+#     open there. The lexer has ten self-tests (L1-L10), every gate passes on a known-good sample
+#     (K1), and every gate has a self-test on K1 with a line added;
 #   - an extraction of two pieces of the real file (one piece from the line that starts the sentinel
 #     at 0 through the trap line, full-line comments dropped, and the last line) into a generated
 #     script, with a fake PATCHES list, the real Scripts/lib.sh (for log and die) and a fake git
@@ -53,20 +68,30 @@
 # A reference copy of the trap without the guard is kept in this file (PREFIX_TRAP) as the control:
 # it must exit 0 where the defect exists, which shows the generated script reproduces it.
 # Not covered: SIGKILL; a signal sent to the script alone and not to its group; the real build.
-# The source pins are text and do not see: a name built from pieces (eval); a spelling of exit the
-# pattern does not match (not measured on the real script; the early `exit 0` cases show what the
-# guard does with the plain spelling); a dead branch (such as `if false; then ... fi`) around the
-# whole piece from the sentinel's start through the patch-check loop; the loop that applies the
-# patches moved to before the sentinel's start; a here-document whose body takes in the sentinel's
-# start, the function and the trap line, or the end of the file; a quoted string that takes in the
-# sentinel's start; a spelling of trap the pattern does not match (a tab after the word); or
-# `set +u` after the trap.
+# The source pins and the gates read text and do not see: what Scripts/lib.sh and the functions
+# it defines do when they run (log, die, require_cmd ...); the caller's environment (BASH_ENV,
+# SHELLOPTS, exported functions); a dead branch after the frame that skips the build, such as
+# `if false; then` after the patches are applied and `fi` before the last line (the sentinel is
+# still set on the last line); a command word that starts with a quote or $, or a . command, in a
+# command position the gates G11 and G8c do not know (G11 knows the start of a line and the places
+# after ; && || | & then do else time { and (; the . of G8c only the start of a line and the places
+# after ; & | ( then do else; neither knows, for example, the places after if, while, until, elif,
+# ! or a case pattern, or after an assignment prefix such as x=1); a case inside $(...) after a
+# subshell in it, such as $( (:); case ... (G8l stops at the first ) after $(); a command word
+# that starts with a quote or $ at the start of a line inside a <(...) over several lines (G11
+# does not look at the start of a line that starts inside a quote or a substitution); a subscript
+# with brackets inside it on the left of = or += where something other than ] stands between the
+# inner ] and the =, such as a[b[k]+1]=0 (G8i); other ways a builtin takes a name from data than
+# the ones listed above; a lexer that falls out of step with bash without ending inside a quote
+# (G4 turns red only when it does end there).
 #
 # Usage: Scripts/test-build-freerdp-trap.sh
 #   BUILD_FREERDP_UNDER_TEST=<path>  read that copy of build-freerdp.sh instead (a mutant).
 # Exit: 0 when every case passes, 1 otherwise, 2 when a tool is missing. Last line:
 #   "test-build-freerdp-trap: PASS|FAIL ...".
 set -euo pipefail
+LC_ALL=C
+export LC_ALL
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGET="${BUILD_FREERDP_UNDER_TEST:-$SCRIPT_DIR/build-freerdp.sh}"
 LIB="$SCRIPT_DIR/lib.sh"
@@ -178,6 +203,919 @@ check "the first code lines after the trap line open the loop that runs git appl
 	[ "$(printf '%s\n' "$after_trap" | grep -v '^[[:space:]]*$' | sed -n '1,4p')" = "$WANT_AFTER_TRAP" ]
 check "no exit or exec in the code after the trap is installed (the exits are die, a failing command, an unbound variable, a signal, and the end of the file)" \
 	[ "$(printf '%s\n' "$after_trap" | grep -cE '(^|[^A-Za-z_./-])(exit|exec)([^A-Za-z_]|$)' || true)" -eq 0 ]
+
+# --- closed grammar ----------------------------------------------------------------------------
+# The pins above match spellings. The gates below read the file through a small lexer (scan_view)
+# and allow only a closed set of shapes. Each gate is one case on the file under test, and each has
+# a self-test on the known-good sample K1 with a line or two added.
+
+# The frame (gate S1'): the code lines (blank and full-line comment lines dropped) from the early
+# exit for a config that is already built through the loop that applies the patches. Lines 10-38
+# of the frame are the block F: the sentinel's start, the function, the trap and the two loops.
+# Written straight to a file: inside $(...), bash 3.2 joins a backslash-newline of a quoted
+# here-document body into one line.
+FRAME_FILE="$TMP/frame"
+cat >"$FRAME_FILE" <<'EOF'
+if [ "$FORCE" -eq 0 ] && [ -f "$MANIFEST" ] && [ -f "$INSTALL_PREFIX/lib/libfreerdp3.dylib" ]; then
+	log "Config $CONFIG_HASH already built at $INSTALL_PREFIX; skipping. Pass --force to rebuild."
+	if crdp_freerdp_build_publishes_current "$CRDP_LAB_SCALEDMAP_ADVERTISE"; then
+		ln -sfn "$CONFIG_HASH" "$CURRENT_LINK"
+	else
+		log "lab build (CRDP_LAB_SCALEDMAP_ADVERTISE=1): NOT updating $CURRENT_LINK; use $INSTALL_PREFIX explicitly"
+	fi
+	exit 0
+fi
+BUILD_FREERDP_COMPLETED=0
+cleanup_patches() {
+	local status=$?
+	if [ "$status" -eq 0 ] && [ "$BUILD_FREERDP_COMPLETED" -ne 1 ]; then
+		status=1
+		log "ERROR: cleanup_patches read status 0 before the script completed (an unbound variable under bash 3.2, or a signal); the status becomes 1, except after a signal, where the shell still exits with the signal's status"
+	fi
+	if [ "${#PATCHES[@]}" -gt 0 ]; then
+		log "Reverting applied patches (submodule checkout must stay pristine at rest)"
+		local i
+		for ((i = ${#PATCHES[@]} - 1; i >= 0; i--)); do
+			git -C "$FREERDP_SRC" apply -R "${PATCHES[$i]}" \
+				|| log "WARNING: failed to revert ${PATCHES[$i]} — check ThirdParty/FreeRDP with 'git status'"
+		done
+	fi
+	exit "$status"
+}
+trap cleanup_patches EXIT
+for patch in "${PATCHES[@]:-}"; do
+	[ -n "$patch" ] || continue
+	log "  checking $patch"
+	git -C "$FREERDP_SRC" apply --check "$patch" \
+		|| die "patch $patch fails to apply cleanly against $SUBMODULE_SHA"
+done
+for patch in "${PATCHES[@]:-}"; do
+	[ -n "$patch" ] || continue
+	log "  applying $patch"
+	git -C "$FREERDP_SRC" apply "$patch"
+done
+EOF
+GATES="G1 G2 G3 G4 G5 G6 G7 G8a G8b G8c G8d G8e G8f G8g G8h G8i G8jk G8l G9 G10 G11 S1 S2"
+
+# scan_view <file> <dir>: a line-by-line, character-by-character bash lexer. Writes <dir>/view
+# (one line per line of <file>: comments dropped, the text inside quotes dropped with the quotes
+# kept, $NAME, ${...}, $(...), $((...)) and the $[ of $[...] inside double quotes kept,
+# here-document bodies emptied), <dir>/flags (per line: HD here-document start, HB here-document
+# body, AQ $'...', DQ$ $"...", BQ backquote, CONT trailing backslash, IN the line starts inside a
+# quote or a substitution), <dir>/unt (the line after the last when the file ends inside a quote,
+# a substitution or a here-document, else empty) and <dir>/loc (see locate_frame).
+scan_view() {
+	local f="$1" d="$2" line n=0 i len c nx nx2 top flags out rest nm prev j dash w cmp lead pw
+	local sp=0 qh=0 qt=0 hd="" tab=$'\t'
+	local -a st dp hq
+	st[0]=C
+	dp[0]=0
+	mkdir -p "$d"
+	while IFS= read -r line || [ -n "$line" ]; do
+		n=$((n + 1))
+		if [ -n "$hd" ]; then
+			cmp="$line"
+			case "$hd" in
+			-*)
+				lead="${line%%[!"$tab"]*}"
+				cmp="${line#"$lead"}"
+				;;
+			esac
+			if [ "$cmp" = "${hd#-}" ]; then
+				hd=""
+				if [ "$qh" -lt "$qt" ]; then
+					hd="${hq[qh]}"
+					qh=$((qh + 1))
+				fi
+			fi
+			printf '\n' >&3
+			printf 'HB\n' >&4
+			continue
+		fi
+		flags=""
+		if [ "$sp" -gt 0 ]; then flags=",IN"; fi
+		out=""
+		pw=-1
+		len=${#line}
+		i=0
+		while [ "$i" -lt "$len" ]; do
+			c="${line:i:1}"
+			top="${st[sp]}"
+			case "$top" in
+			S)
+				if [ "$c" = "'" ]; then
+					out="$out'"
+					sp=$((sp - 1))
+				fi
+				i=$((i + 1))
+				continue
+				;;
+			E)
+				if [ "$c" = "\\" ]; then
+					i=$((i + 2))
+					continue
+				fi
+				if [ "$c" = "'" ]; then
+					out="$out'"
+					sp=$((sp - 1))
+				fi
+				i=$((i + 1))
+				continue
+				;;
+			D)
+				case "$c" in
+				\\) i=$((i + 2)) ;;
+				'"')
+					out="$out\""
+					sp=$((sp - 1))
+					i=$((i + 1))
+					;;
+				'`')
+					flags="$flags,BQ"
+					out="$out\`"
+					sp=$((sp + 1))
+					st[sp]=B
+					dp[sp]=0
+					i=$((i + 1))
+					;;
+				'$')
+					nx="${line:i+1:1}"
+					nx2="${line:i+2:1}"
+					if [ "$nx" = "(" ] && [ "$nx2" = "(" ]; then
+						out="$out\$(("
+						sp=$((sp + 1))
+						st[sp]=A
+						dp[sp]=2
+						i=$((i + 3))
+					elif [ "$nx" = "(" ]; then
+						out="$out\$("
+						sp=$((sp + 1))
+						st[sp]=C
+						dp[sp]=1
+						i=$((i + 2))
+					elif [ "$nx" = "{" ]; then
+						out="$out\${"
+						sp=$((sp + 1))
+						st[sp]=P
+						dp[sp]=1
+						i=$((i + 2))
+					elif [ "$nx" = "[" ]; then
+						out="$out\$["
+						i=$((i + 2))
+					else
+						rest="${line:i+1}"
+						nm="${rest%%[!A-Za-z0-9_]*}"
+						if [ -n "$nm" ]; then
+							out="$out\$$nm"
+							i=$((i + 1 + ${#nm}))
+						else
+							case "$nx" in
+							[@*#?\$!0-9-])
+								out="$out\$$nx"
+								i=$((i + 2))
+								;;
+							*) i=$((i + 1)) ;;
+							esac
+						fi
+					fi
+					;;
+				*) i=$((i + 1)) ;;
+				esac
+				continue
+				;;
+			esac
+			# C (code), P (${...}), A (arithmetic), B (backquote)
+			case "$c" in
+			\\)
+				if [ $((i + 1)) -ge "$len" ]; then
+					flags="$flags,CONT"
+					i=$((i + 1))
+				else
+					out="$out${line:i:2}"
+					i=$((i + 2))
+				fi
+				;;
+			"'")
+				out="$out'"
+				sp=$((sp + 1))
+				st[sp]=S
+				dp[sp]=0
+				i=$((i + 1))
+				;;
+			'"')
+				out="$out\""
+				sp=$((sp + 1))
+				st[sp]=D
+				dp[sp]=0
+				i=$((i + 1))
+				;;
+			'`')
+				flags="$flags,BQ"
+				out="$out\`"
+				if [ "$top" = B ]; then
+					sp=$((sp - 1))
+				else
+					sp=$((sp + 1))
+					st[sp]=B
+					dp[sp]=0
+				fi
+				i=$((i + 1))
+				;;
+			'#')
+				prev=""
+				if [ "$i" -gt 0 ]; then prev="${line:i-1:1}"; fi
+				if [ "$top" != A ] && [ "$top" != P ]; then
+					case "$prev" in
+					')') if [ "$pw" != "$i" ]; then break; fi ;;
+					'' | [[:space:]\;\&\|\(]) break ;;
+					esac
+				fi
+				out="$out#"
+				i=$((i + 1))
+				;;
+			'$')
+				nx="${line:i+1:1}"
+				nx2="${line:i+2:1}"
+				if [ "$nx" = "'" ]; then
+					flags="$flags,AQ"
+					out="$out\$'"
+					sp=$((sp + 1))
+					st[sp]=E
+					dp[sp]=0
+					i=$((i + 2))
+				elif [ "$nx" = '"' ]; then
+					flags="$flags,DQ\$"
+					out="$out\$\""
+					sp=$((sp + 1))
+					st[sp]=D
+					dp[sp]=0
+					i=$((i + 2))
+				elif [ "$nx" = "(" ] && [ "$nx2" = "(" ]; then
+					out="$out\$(("
+					sp=$((sp + 1))
+					st[sp]=A
+					dp[sp]=2
+					i=$((i + 3))
+				elif [ "$nx" = "(" ]; then
+					out="$out\$("
+					sp=$((sp + 1))
+					st[sp]=C
+					dp[sp]=1
+					i=$((i + 2))
+				elif [ "$nx" = "{" ]; then
+					out="$out\${"
+					sp=$((sp + 1))
+					st[sp]=P
+					dp[sp]=1
+					i=$((i + 2))
+				else
+					out="$out\$"
+					i=$((i + 1))
+				fi
+				;;
+			'<')
+				prev=""
+				if [ "$i" -gt 0 ]; then prev="${line:i-1:1}"; fi
+				if [ "$top" = C ] && [ "${line:i+1:1}" = "(" ]; then
+					out="$out<("
+					sp=$((sp + 1))
+					st[sp]=C
+					dp[sp]=1
+					i=$((i + 2))
+				elif [ "$top" != A ] && [ "${line:i+1:1}" = "<" ] && [ "${line:i+2:1}" != "<" ] && [ "$prev" != "<" ]; then
+					flags="$flags,HD"
+					j=$((i + 2))
+					dash=""
+					if [ "${line:j:1}" = "-" ]; then
+						dash="-"
+						j=$((j + 1))
+					fi
+					rest="${line:j}"
+					rest="${rest#"${rest%%[![:space:]]*}"}"
+					w="${rest%%[[:space:];&|<>()]*}"
+					w="${w//\'/}"
+					w="${w//\"/}"
+					w="${w//\\/}"
+					hq[qt]="$dash$w"
+					qt=$((qt + 1))
+					out="$out<<$dash"
+					i=$((i + 2 + ${#dash}))
+				else
+					out="$out<"
+					i=$((i + 1))
+				fi
+				;;
+			'>')
+				if [ "$top" = C ] && [ "${line:i+1:1}" = "(" ]; then
+					out="$out>("
+					sp=$((sp + 1))
+					st[sp]=C
+					dp[sp]=1
+					i=$((i + 2))
+				else
+					out="$out>"
+					i=$((i + 1))
+				fi
+				;;
+			'(')
+				if [ "$top" = C ] || [ "$top" = A ]; then dp[sp]=$((dp[sp] + 1)); fi
+				out="$out("
+				i=$((i + 1))
+				;;
+			')')
+				out="$out)"
+				if [ "$top" = C ] || [ "$top" = A ]; then
+					dp[sp]=$((dp[sp] - 1))
+					if [ "$sp" -gt 0 ] && [ "${dp[sp]}" -le 0 ]; then sp=$((sp - 1)); pw=$((i + 1)); fi
+				fi
+				i=$((i + 1))
+				;;
+			'{')
+				out="$out{"
+				i=$((i + 1))
+				;;
+			'}')
+				out="$out}"
+				if [ "$top" = P ]; then
+					dp[sp]=$((dp[sp] - 1))
+					if [ "${dp[sp]}" -le 0 ]; then sp=$((sp - 1)); fi
+				fi
+				i=$((i + 1))
+				;;
+			*)
+				out="$out$c"
+				i=$((i + 1))
+				;;
+			esac
+		done
+		if [ -z "$hd" ] && [ "$qh" -lt "$qt" ]; then
+			hd="${hq[qh]}"
+			qh=$((qh + 1))
+		fi
+		printf '%s\n' "$out" >&3
+		printf '%s\n' "${flags#,}" >&4
+	done <"$f" 3>"$d/view" 4>"$d/flags"
+	if [ "$sp" -ne 0 ] || [ -n "$hd" ]; then echo "$((n + 1))" >"$d/unt"; else : >"$d/unt"; fi
+	locate_frame "$f" "$d"
+}
+
+# locate_frame <file> <dir>: writes "<frame count> <F's first line> <F's last line> <trap line>"
+# to <dir>/loc, matching the frame and F against the code lines (blank and full-line comment lines
+# dropped) of <file>. The three line numbers are those of the one match of F, 0 when F is not
+# there exactly once.
+locate_frame() {
+	awk -v fr="$FRAME_FILE" '
+		BEGIN { while ((getline l < fr) > 0) F[++nf] = l }
+		!/^[[:space:]]*(#.*)?$/ { C[++k] = $0; N[k] = NR }
+		END {
+			for (s = 1; s + nf - 1 <= k; s++) {
+				ok = 1
+				for (t = 1; t <= nf; t++) if (C[s + t - 1] != F[t]) { ok = 0; break }
+				if (ok) fc++
+			}
+			for (s = 1; s + nf - 10 <= k; s++) {
+				ok = 1
+				for (t = 10; t <= nf; t++) if (C[s + t - 10] != F[t]) { ok = 0; break }
+				if (ok) { ff++; fa = N[s]; fb = N[s + nf - 10]; tl = N[s + 17] }
+			}
+			if (ff != 1) { fa = 0; fb = 0; tl = 0 }
+			print fc + 0, fa + 0, fb + 0, tl + 0
+		}' "$1" >"$2/loc"
+}
+
+wre() { printf '(^|[^A-Za-z0-9_-])(%s)([^A-Za-z0-9_-]|$)' "$1"; }
+# report <gate> <why>: turns "<line>:<text>" lines on stdin into the failure lines of a gate.
+report() { awk -v g="$1" -v w="$2" '{ i = index($0, ":"); print "gate " g ": line " substr($0, 1, i - 1) ": " substr($0, i + 1) " (" w ")" }' >&2; }
+# hits <gate> <text file> <ERE> <why>: a failure line per matching line; status 1 when there is one,
+# or when grep fails (status 2: a bad pattern or a missing file is not read as no match).
+hits() {
+	local h rc=0
+	h="$(grep -nE -- "$3" "$2")" || rc=$?
+	if [ "$rc" -gt 1 ]; then
+		echo "gate $1: grep failed ($rc)" >&2
+		return 1
+	fi
+	if [ -z "$h" ]; then return 0; fi
+	printf '%s\n' "$h" | report "$1" "$4"
+	return 1
+}
+# lines_of <ERE> <text file>: the numbers of the matching lines, one per line. When grep fails
+# (status 2) it prints the word grep-failed instead, which no gate takes for a line number.
+lines_of() {
+	local h rc=0
+	h="$(grep -nE -- "$1" "$2")" || rc=$?
+	if [ "$rc" -gt 1 ]; then
+		echo "lines_of: grep failed ($rc)" >&2
+		echo grep-failed
+		return 1
+	fi
+	if [ -n "$h" ]; then printf '%s\n' "$h" | cut -d: -f1; fi
+}
+# outside_f <gate> <dir> <why> <line numbers>: a failure line per line outside the block F.
+outside_f() {
+	local g="$1" d="$2" why="$3" fc fa fb tl h
+	read -r fc fa fb tl <"$d/loc"
+	h="$(printf '%s\n' "$4" | awk -v a="$fa" -v b="$fb" 'NF && (a == 0 || $1 < a || $1 > b)')"
+	if [ -z "$h" ]; then return 0; fi
+	printf '%s\n' "$h" | awk 'NR == FNR { w[$1] = 1; next } FNR in w { print FNR ":" $0 }' - "$d/view" | report "$g" "$why"
+	return 1
+}
+
+gate_G1() { hits G1 "$1" '(^|[^<])<<([^<]|$)' 'here-document'; }
+gate_G2() { hits G2 "$1" "\\\$['\"]" "\$'...' or \$\"...\""; }
+gate_G3() { hits G3 "$2/view" '`' 'backquote'; }
+gate_G4() {
+	local rc=0 u
+	# A NUL byte is read differently by bash 3.2 (the line ends there) and bash 5 (the byte is
+	# dropped), so it is red here as a carriage return is: tr turns each NUL into one.
+	tr '\000' '\r' <"$1" >"$2/crnul" || return 1
+	hits G4 "$2/crnul" $'\r' 'carriage return or NUL byte' || rc=1
+	u="$(cat "$2/unt")"
+	if [ -n "$u" ]; then
+		echo "gate G4: line $u: (end of file inside a quote, a substitution or a here-document)" >&2
+		rc=1
+	fi
+	return "$rc"
+}
+gate_G5() {
+	local rc=0
+	local h
+	hits G5 "$1" '[^[:space:]\\]\\$' 'a continuation backslash with no blank before it' || rc=1
+	h="$(awk 'p && !/^[[:space:]]/ { print NR ":" $0 } { p = /\\$/ }' "$1")"
+	if [ -n "$h" ]; then
+		printf '%s\n' "$h" | report G5 'a continuation line that does not start with a blank'
+		rc=1
+	fi
+	hits G5 "$2/view" '[\]' 'a backslash outside quotes' || rc=1
+	hits G5 "$2/view" '(&&|\|\||\|)[[:space:]]*$' 'a line that ends in &&, || or |' || rc=1
+	return "$rc"
+}
+gate_G6() { hits G6 "$2/view" "[A-Za-z0-9_](''|\"\")|(''|\"\")[A-Za-z0-9_]" 'an empty quote pair glued to a word'; }
+gate_G7() {
+	hits G7 "$2/view" "$(wre 'eval|exec|alias|unalias|shopt|enable|builtin|command|declare|typeset|readonly|unset|let|getopts|mapfile|readarray|function|return|coproc|select')" 'a builtin or keyword that is not allowed'
+}
+gate_G8a() {
+	local fc fa fb tl l
+	read -r fc fa fb tl <"$2/loc"
+	l="$(lines_of "$(wre trap)" "$2/view")"
+	if [ "$tl" -gt 0 ] && [ "$l" = "$tl" ]; then return 0; fi
+	if [ -z "$l" ]; then
+		echo "gate G8a: no line (the word trap must stand once, on the trap line of the block F)" >&2
+	else
+		printf '%s\n' "$l" | awk 'NR == FNR { w[$1] = 1; next } FNR in w { print FNR ":" $0 }' - "$2/view" |
+			report G8a 'the word trap must stand once, on the trap line of the block F'
+	fi
+	return 1
+}
+# only_line <gate> <file> <dir> <line numbers> <raw text> <why>: one line, before the block F,
+# whose raw text is the given one.
+only_line() {
+	local g="$1" fc fa fb tl
+	read -r fc fa fb tl <"$3/loc"
+	case "$4" in
+	'' | *[!0-9]*) ;;
+	*) if [ "$fa" -gt 0 ] && [ "$4" -lt "$fa" ] && [ "$(sed -n "$4p" "$2")" = "$5" ]; then return 0; fi ;;
+	esac
+	if [ -z "$4" ]; then
+		echo "gate $g: no line ($6)" >&2
+	else
+		printf '%s\n' "$4" | awk 'NR == FNR { w[$1] = 1; next } FNR in w { print FNR ":" $0 }' - "$3/view" | report "$g" "$6"
+	fi
+	return 1
+}
+gate_G8b() {
+	only_line G8b "$1" "$2" "$(lines_of "$(wre set)" "$2/view")" 'set -euo pipefail' \
+		'the word set must stand once, as set -euo pipefail before the block F'
+}
+gate_G8c() {
+	local l
+	l="$({
+		lines_of "$(wre source)" "$2/view"
+		lines_of '(^|[;&|(]|then|do|else)[[:space:]]*\.[[:space:]]' "$2/view"
+	} | awk '!s[$0]++')"
+	# shellcheck disable=SC2016 # the $ sign is literal text of the script under test
+	only_line G8c "$1" "$2" "$l" 'source "$SCRIPT_DIR/lib.sh"' \
+		'a command source or . must stand once, as source "$SCRIPT_DIR/lib.sh" before the block F'
+}
+gate_G8d() {
+	local fc fa fb tl h
+	read -r fc fa fb tl <"$2/loc"
+	h="$(awk -v re="$(wre exit)" -v a="$fa" -v b="$fb" '
+		$0 ~ re {
+			t = $0
+			sub(/^[[:space:]]+/, "", t)
+			if (a == 0) print NR ":" $0 " (the block F was not found)"
+			else if (NR < a) { nb++; if (t != "exit 0") print NR ":" $0 " (before the block F only the line exit 0)" }
+			else if (NR <= b) ni++
+			else print NR ":" $0 " (no exit after the block F)"
+		}
+		END {
+			if (a > 0 && nb != 2) print "0:(" nb + 0 " exit lines before the block F, want 2)"
+			if (a > 0 && ni != 1) print "0:(" ni + 0 " exit lines in the block F, want 1)"
+		}' "$2/view")"
+	if [ -z "$h" ]; then return 0; fi
+	printf '%s\n' "$h" | sed -e 's/^\([0-9]*\):/gate G8d: line \1: /' >&2
+	return 1
+}
+gate_G8e() { outside_f G8e "$2" 'local only in the block F' "$(lines_of "$(wre local)" "$2/view")"; }
+# after_word <gate> <view> <word> <ERE> <why>: every use of the word must be followed by text
+# that matches the ERE.
+after_word() {
+	local h
+	h="$(awk -v w="$3" -v ok="$4" '
+		function isw(ch) { return ch ~ /[A-Za-z0-9_-]/ }
+		{
+			s = $0
+			p = 1
+			while ((k = index(substr(s, p), w)) > 0) {
+				a = p + k - 1
+				e = a + length(w)
+				if ((a == 1 || !isw(substr(s, a - 1, 1))) && !isw(substr(s, e, 1)) && substr(s, e) !~ ok) {
+					print NR ":" $0
+					break
+				}
+				p = a + 1
+			}
+		}' "$2")"
+	if [ -z "$h" ]; then return 0; fi
+	printf '%s\n' "$h" | report "$1" "$5"
+	return 1
+}
+gate_G8f() {
+	local rc=0
+	after_word G8f "$2/view" export '^([[:space:]]+[A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|)]*)+[[:space:]]*([;&|)]|$)' \
+		'export takes only unquoted NAME=... operands' || rc=1
+	hits G8f "$2/view" '(^|[^A-Za-z0-9_-])export([[:space:]]+[^[:space:]]+)*[[:space:]]+BUILD_FREERDP_COMPLETED=' 'export of the sentinel' || rc=1
+	return "$rc"
+}
+gate_G8g() {
+	after_word G8g "$2/view" read "^[[:space:]]+(-r[[:space:]]+)?(-d[[:space:]]+''[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*([[:space:]]+[A-Za-z_][A-Za-z0-9_]*)*[[:space:]]*([;&|)<>]|\$)" \
+		"read takes only -r and -d '' and then unquoted names"
+}
+gate_G8h() {
+	local rc=0
+	after_word G8h "$2/view" printf "^[[:space:]]+(--|'')" "printf takes -- or a single-quoted format first" || rc=1
+	hits G8h "$1" "(^|[^A-Za-z0-9_-])printf[[:space:]]+(-v|'-|\"-)" 'printf with -v or a quoted option' || rc=1
+	return "$rc"
+}
+gate_G8i() {
+	outside_f G8i "$2" 'arithmetic only in the block F' \
+		"$(lines_of "\\\$\\(\\(|(^|[^\$])\\(\\(|\\[\\[|$(wre let)|\\\$\\[|[A-Za-z_][A-Za-z0-9_]*\\[[^]]*\\]+\\+?=|=\\([^)]*\\[|^[[:space:]]*\\[[^]]*\\]\\+?=" "$2/view")"
+}
+gate_G8jk() {
+	local fc fa fb tl h
+	read -r fc fa fb tl <"$2/loc"
+	h="$(awk -v a="$fa" -v b="$fb" '
+		{
+			s = $0
+			while (match(s, /[$][{][^}]*[}]/)) {
+				e = substr(s, RSTART, RLENGTH)
+				s = substr(s, RSTART + RLENGTH)
+				gsub(/[A-Za-z_][A-Za-z0-9_]*/, "N", e)
+				if (e ~ /^[$][{](N|#N\[@\]|N\[@\]|N\[@\]:-|N:-[^}]*|N\[0\]|N:[+][^}]*)[}]$/) continue
+				if (a > 0 && NR >= a && NR <= b && e == "${N[$N]}") continue
+				print NR ":" $0
+				break
+			}
+		}' "$2/view")"
+	if [ -z "$h" ]; then return 0; fi
+	# shellcheck disable=SC2016 # ${...} is text of the message
+	printf '%s\n' "$h" | report G8jk 'a ${...} of a shape not on the list'
+	return 1
+}
+# shellcheck disable=SC2016 # the $ signs are text of the pattern and the message
+gate_G8l() { hits G8l "$2/view" '\$\(([^)]*[^A-Za-z0-9_])?case([^A-Za-z0-9_]|$)' 'case inside $(...)'; }
+gate_G9() {
+	local h
+	h="$(awk '
+		{
+			s = $0
+			while (match(s, /(^|[[:space:];&|{(])[^[:space:];&|()<>=]+[[:space:]]*\([[:space:]]*\)/)) {
+				nm = substr(s, RSTART, RLENGTH)
+				s = substr(s, RSTART + RLENGTH)
+				sub(/^[[:space:];&|{(]/, "", nm)
+				sub(/[[:space:]]*\([[:space:]]*\)$/, "", nm)
+				seen[nm]++
+				if (nm != "compute_config_hash" && nm != "cleanup_patches") print NR ":" $0
+				else if (seen[nm] > 1) print NR ":" $0
+			}
+		}
+		END {
+			if (seen["compute_config_hash"] != 1) print "0:(compute_config_hash defined " seen["compute_config_hash"] + 0 " times)"
+			if (seen["cleanup_patches"] != 1) print "0:(cleanup_patches defined " seen["cleanup_patches"] + 0 " times)"
+		}' "$2/view")"
+	if [ -z "$h" ]; then return 0; fi
+	printf '%s\n' "$h" | report G9 'only compute_config_hash and cleanup_patches, once each'
+	return 1
+}
+gate_G10() {
+	local rs vs rc rcv
+	rs="$(grep -c BUILD_FREERDP_COMPLETED "$1" || true)"
+	vs="$(grep -c BUILD_FREERDP_COMPLETED "$2/view" || true)"
+	rc="$(grep -c cleanup_patches "$1" || true)"
+	rcv="$(grep -c cleanup_patches "$2/view" || true)"
+	if [ "$rs/$vs/$rc/$rcv" = "3/3/3/2" ]; then return 0; fi
+	{
+		grep -nE 'BUILD_FREERDP_COMPLETED|cleanup_patches' "$1" | sed -e 's/^\([0-9]*\):/\1:raw: /'
+		grep -nE 'BUILD_FREERDP_COMPLETED|cleanup_patches' "$2/view" | sed -e 's/^\([0-9]*\):/\1:view: /'
+	} | report G10 "lines naming the sentinel raw/view $rs/$vs, want 3/3; cleanup_patches raw/view $rc/$rcv, want 3/2"
+	return 1
+}
+gate_G11() {
+	local h
+	h="$(awk -v q="'" '
+		NR == FNR { fl[FNR] = $0; next }
+		{
+			l = $0
+			if (fl[FNR] !~ /IN/ && !pc && l ~ ("^[[:space:]]*(" q "|\"|[$])")) { print FNR ":" l; hit = 1 }
+			else if (match(l, "(;|&&|[|][|]|[^=|][|]|[^&>]&|[[:space:]](then|do|else)|(^|[^A-Za-z0-9_-])time[[:space:]]|[{]|[^=$<>][(])[[:space:]]*(" q "|\"|[$])")) print FNR ":" l
+			pc = (fl[FNR] ~ /CONT/ || l ~ /(&&|[|][|]|[|])[[:space:]]*$/) ? 1 : 0
+		}' "$2/flags" "$2/view")"
+	if [ -z "$h" ]; then return 0; fi
+	printf '%s\n' "$h" | report G11 'a command word that starts with a quote or $'
+	return 1
+}
+gate_S1() {
+	local fc fa fb tl
+	read -r fc fa fb tl <"$2/loc"
+	if [ "$fc" -eq 1 ]; then return 0; fi
+	echo "gate S1': line $fa: (the frame of $(grep -c '' "$FRAME_FILE") code lines stands $fc times, want 1; the number is the block F's first line, 0 when F is not there once)" >&2
+	return 1
+}
+# S2: the lines before the sentinel's start are parsed (never executed) by /bin/bash -n, so a
+# compound command or an operator left open above it turns red.
+gate_S2() {
+	local fc fa fb tl at prevl err
+	read -r fc fa fb tl <"$2/loc"
+	at="$fa"
+	if [ "$at" -eq 0 ]; then at="$(grep -nx 'BUILD_FREERDP_COMPLETED=0' "$1" | head -1 | cut -d: -f1 || true)"; fi
+	if [ -z "$at" ] || [ "$at" -lt 2 ]; then
+		echo "gate S2: no line (the sentinel's start was not found)" >&2
+		return 1
+	fi
+	prevl="$(sed -n "$((at - 1))p" "$1")"
+	if ! grep -qE '^[[:space:]]*(#.*)?$' <<<"$prevl" || grep -qE '[\]$' <<<"$prevl"; then
+		echo "gate S2: line $((at - 1)): $prevl (the line before the sentinel's start must be blank or a comment)" >&2
+		return 1
+	fi
+	head -n "$((at - 1))" "$1" >"$2/prefix"
+	err="$(/bin/bash -n "$2/prefix" 2>&1)" || {
+		echo "gate S2: line $((at - 1)): /bin/bash -n on lines 1-$((at - 1)) failed: $(printf '%s\n' "$err" | head -1)" >&2
+		return 1
+	}
+	if [ -n "$err" ]; then
+		echo "gate S2: line $((at - 1)): /bin/bash -n on lines 1-$((at - 1)) wrote: $(printf '%s\n' "$err" | head -1)" >&2
+		return 1
+	fi
+}
+
+echo "== closed grammar on $(basename "$TARGET") (every interpreter)"
+SCAN="$TMP/scan-target"
+scan_view "$TARGET" "$SCAN"
+check "gate G1: no here-document (raw text)" gate_G1 "$TARGET" "$SCAN"
+check "gate G2: no \$'...' or \$\"...\" (raw text)" gate_G2 "$TARGET" "$SCAN"
+check "gate G3: no backquote (view)" gate_G3 "$TARGET" "$SCAN"
+check "gate G4: no carriage return or NUL byte (raw text) and the lexer ends outside every quote, substitution and here-document" gate_G4 "$TARGET" "$SCAN"
+check "gate G5: a continuation backslash has a blank before it and the next line starts with a blank; no other backslash outside quotes and no line ending in &&, || or | (raw text and view)" gate_G5 "$TARGET" "$SCAN"
+check "gate G6: no empty quote pair glued to a word (view)" gate_G6 "$TARGET" "$SCAN"
+check "gate G7: none of eval exec alias unalias shopt enable builtin command declare typeset readonly unset let getopts mapfile readarray function return coproc select (view)" gate_G7 "$TARGET" "$SCAN"
+check "gate G8a: the word trap stands once, on the trap line of the block F (view)" gate_G8a "$TARGET" "$SCAN"
+check "gate G8b: the word set stands once, as set -euo pipefail before the block F (view)" gate_G8b "$TARGET" "$SCAN"
+check "gate G8c: one source or . command, the line that sources lib.sh, before the block F (view)" gate_G8c "$TARGET" "$SCAN"
+check "gate G8d: two lines exit 0 before the block F, one exit in it, none after it (view)" gate_G8d "$TARGET" "$SCAN"
+check "gate G8e: local only in the block F (view)" gate_G8e "$TARGET" "$SCAN"
+check "gate G8f: export takes only unquoted NAME=... operands, none of them the sentinel (view)" gate_G8f "$TARGET" "$SCAN"
+check "gate G8g: read takes only -r and -d '' and then unquoted names (view)" gate_G8g "$TARGET" "$SCAN"
+check "gate G8h: printf takes -- or a single-quoted format first, never -v (view and raw text)" gate_G8h "$TARGET" "$SCAN"
+check "gate G8i: \$((, ((, [[ and let only in the block F (view)" gate_G8i "$TARGET" "$SCAN"
+check "gate G8jk: every \${...} has a listed shape (view)" gate_G8jk "$TARGET" "$SCAN"
+check "gate G8l: no case inside \$(...) (view)" gate_G8l "$TARGET" "$SCAN"
+check "gate G9: the functions defined are compute_config_hash and cleanup_patches, once each (view)" gate_G9 "$TARGET" "$SCAN"
+check "gate G10: the sentinel is named on 3 lines in the raw text and in the view, cleanup_patches on 3 and 2" gate_G10 "$TARGET" "$SCAN"
+check "gate G11: no command word starts with a quote or \$ (view; the command positions are an approximation)" gate_G11 "$TARGET" "$SCAN"
+check "gate S1': the frame stands once, as consecutive code lines (raw text)" gate_S1 "$TARGET" "$SCAN"
+check "gate S2: the line before the sentinel's start is blank or a comment and /bin/bash -n parses the lines above it (parsed, never executed)" gate_S2 "$TARGET" "$SCAN"
+
+# --- self-tests of the lexer and the gates --------------------------------------------------------
+# lex_is <input> <line> <view> [<flags>]: scan_view of <input> gives that view (and those flags)
+# on that line and ends outside every quote.
+NLEX=0
+lex_is() {
+	local d
+	NLEX=$((NLEX + 1))
+	d="$TMP/lex$NLEX"
+	mkdir -p "$d"
+	printf '%s\n' "$1" >"$d/in"
+	scan_view "$d/in" "$d"
+	[ "$(sed -n "$2p" "$d/view")" = "$3" ] || return 1
+	if [ "$#" -ge 4 ]; then [ "$(sed -n "$2p" "$d/flags")" = "$4" ] || return 1; fi
+	[ ! -s "$d/unt" ]
+}
+# shellcheck disable=SC2016 # the $ signs are literal text of the lexer's inputs
+lex_L1() { lex_is 'a#b' 1 'a#b' '' && lex_is 'a #b' 1 'a ' ''; }
+# shellcheck disable=SC2016
+lex_L2() { lex_is $'x="$(basename "$(readlink "$x")")"\ny=1' 1 'x="$(basename "$(readlink "$x")")"' '' && lex_is $'x="$(basename "$(readlink "$x")")"\ny=1' 2 'y=1' ''; }
+# shellcheck disable=SC2016
+lex_L3() { lex_is $': "${x:-\'}"; S=1; : "${x:-\'}"\nT=1' 1 $': "${x:-\'\'}"' '' && lex_is $': "${x:-\'}"; S=1; : "${x:-\'}"\nT=1' 2 'T=1' ''; }
+lex_L4() { lex_is $': <<\'#\'\nS=1\n#\nT=1' 2 '' HB && lex_is $': <<\'#\'\nS=1\n#\nT=1' 4 'T=1' ''; }
+lex_L5() { lex_is $': <<-X\nS=1\n\tX\nT=1' 2 '' HB && lex_is $': <<-X\nS=1\n\tX\nT=1' 4 'T=1' ''; }
+# shellcheck disable=SC2016
+lex_L6() { lex_is $'x <<<"$y"\nS=1' 1 'x <<<"$y"' '' && lex_is $'x <<<"$y"\nS=1' 2 'S=1' ''; }
+# shellcheck disable=SC2016
+lex_L7() { lex_is 'n=${#a[@]}; m=$#' 1 'n=${#a[@]}; m=$#' ''; }
+lex_L8() { lex_is $': "\n# c\nS=1"\nT=1' 2 '' IN && lex_is $': "\n# c\nS=1"\nT=1' 3 '"' IN && lex_is $': "\n# c\nS=1"\nT=1' 4 'T=1' ''; }
+# shellcheck disable=SC2016
+lex_L9() {
+	lex_is ': $(true)#; x=1' 1 ': $(true)#; x=1' '' && lex_is ': <(true)#; x=1' 1 ': <(true)#; x=1' '' &&
+		lex_is ': >(true)#; x=1' 1 ': >(true)#; x=1' '' &&
+		lex_is $'(:)# \'\nT=1' 1 '(:)' '' && lex_is $'(:)# \'\nT=1' 2 'T=1' '' &&
+		lex_is ': "${x:-<(}"; T=1 #")}"' 1 ': "${x:-<(}"; T=1 ' ''
+}
+lex_L10() { lex_is $': ${x:-{} #\'\nT=1' 2 'T=1' ''; }
+check "lexer L1: a # inside a word stays, a # after a blank starts a comment" lex_L1
+check "lexer L2: nested \$( inside double quotes are kept and the lexer is back in code on the next line" lex_L2
+check "lexer L3: a ' inside \${...} in double quotes opens a quote, as in bash, so S=1 there is not code" lex_L3
+check "lexer L4: a here-document body is emptied through its delimiter line" lex_L4
+check "lexer L5: <<- strips the leading tabs before it compares the delimiter" lex_L5
+check "lexer L6: <<< is a here-string, not a here-document" lex_L6
+check "lexer L7: \${#a[@]} and \$# do not start a comment" lex_L7
+check "lexer L8: a # line inside a string is not a comment, and S=1 on the next line is still in the string" lex_L8
+check "lexer L9: a # right after the ) that closes \$(...), <(...) or >(...) is part of the word, as in bash, a # right after the ) of a subshell starts a comment, and a <( inside \${...} does not start a process substitution" lex_L9
+check "lexer L10: a plain { inside \${...} does not nest, so the first } ends it, as in bash, and T=1 on the next line is code" lex_L10
+
+# The known-good sample K1 (never executed): the shapes the gates allow, the frame with a comment
+# line before the sentinel's start, and a string over two lines (the second line starts inside it).
+# shellcheck disable=SC2016 # the $ signs are literal text of the sample
+K1_HEAD='#!/usr/bin/env bash
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/lib.sh"'
+# shellcheck disable=SC2016
+K1_PRE='PATCHES=()
+while IFS= read -r -d '"''"' p; do PATCHES+=("$p"); done \
+	< <(find "$SCRIPT_DIR" -name '"'*.patch'"' -print0)
+export K1_DIR="$SCRIPT_DIR"
+X="$(cat <<<"$K1_DIR")"
+log "a message on two lines,
+the second one inside the string"
+compute_config_hash() {
+	printf -- '"'--- %s ---\n'"' "${PATCHES[@]:-}"
+	printf '"'%s\n'"' "${#PATCHES[@]}" "${X:-none}"
+}
+if [ "${PRINT_HASH:-0}" = "1" ]; then
+	exit 0
+fi'
+# shellcheck disable=SC2016
+K1_TAIL='for old in "${PATCHES[@]:-}"; do
+	[ -n "$old" ] || continue
+done
+BUILD_FREERDP_COMPLETED=1'
+FRAME_HEAD="$(sed -n '1,9p' "$FRAME_FILE")"
+FRAME_INIT="$(sed -n '10p' "$FRAME_FILE")"
+FRAME_REST="$(sed -n '11,$p' "$FRAME_FILE")"
+# k1 <out> [<top> [<mid> [<after init> [<after F> [<tail>]]]]]: K1 with text added after the
+# source line, between the frame's head and its comment line, after the sentinel's start, after F;
+# <tail> replaces K1's last lines.
+k1() {
+	local part
+	{
+		for part in "$K1_HEAD" "${2:-}" "$K1_PRE" "$FRAME_HEAD" "${3:-}" '# the sentinel starts here' \
+			"$FRAME_INIT" "${4:-}" "$FRAME_REST" "${5:-}" "${6:-$K1_TAIL}"; do
+			if [ -n "$part" ]; then printf '%s\n' "$part"; fi
+		done
+	} >"$1"
+}
+NSAMPLE=0
+# sample <args of k1 without <out>>: writes a sample, scans it, sets SAMPLE and SDIR.
+sample() {
+	NSAMPLE=$((NSAMPLE + 1))
+	SAMPLE="$TMP/sample$NSAMPLE.sh"
+	SDIR="$TMP/sample$NSAMPLE.scan"
+	k1 "$SAMPLE" "$@"
+	scan_view "$SAMPLE" "$SDIR"
+}
+# others_pass <gate>: every gate but that one passes on the last sample.
+others_pass() {
+	local o
+	for o in $GATES; do
+		if [ "$o" != "$1" ] && ! "gate_$o" "$SAMPLE" "$SDIR" 2>/dev/null; then
+			echo "    (the sample also turns gate $o red)"
+			return 1
+		fi
+	done
+}
+# red_at <gate> <needle>: the gate fails on the last sample and names the first line holding the
+# fixed string <needle> (any line when <needle> is empty).
+red_at() {
+	local want="" lab="$1"
+	if [ "$1" = S1 ]; then lab="S1'"; fi
+	if "gate_$1" "$SAMPLE" "$SDIR" 2>"$SDIR/err"; then
+		echo "    (gate $1 passed on $SAMPLE)"
+		return 1
+	fi
+	if [ -n "$2" ]; then want="$(grep -nF -- "$2" "$SAMPLE" | head -1 | cut -d: -f1)"; fi
+	grep -q "^gate $lab: line $want" "$SDIR/err" || {
+		echo "    (gate $1 did not name line ${want:-?}: $(head -1 "$SDIR/err"))"
+		return 1
+	}
+}
+# only_red <gate> <needle> <args of k1 without <out>>: red on that gate alone.
+only_red() {
+	local g="$1" n="$2"
+	shift 2
+	sample "$@"
+	red_at "$g" "$n" && others_pass "$g"
+}
+# also_red <gate> <args of k1 without <out>>: red on that gate (other gates may be red too).
+also_red() {
+	local g="$1"
+	shift
+	sample "$@"
+	red_at "$g" ""
+}
+
+all_pass_k1() {
+	local o
+	sample
+	for o in $GATES; do
+		"gate_$o" "$SAMPLE" "$SDIR" || return 1
+	done
+}
+check "known-good sample K1: every gate passes" all_pass_k1
+
+CR=$'\r'
+TAB=$'\t'
+# shellcheck disable=SC2016 # the $ signs below are literal text of the samples
+{
+	st_G1() { only_red G1 "cat <<'EOF'" '' '' '' $'cat <<\'EOF\'\nbody\nEOF' && also_red G1 '' ": <<'#'" '#'; }
+	st_G2() { only_red G2 "echo \$'a'" '' '' '' "echo \$'a'" && also_red G2 '' '' '' 'echo $"a"' && also_red G2 '' '' '' "\$'ex\\x69t' 0"; }
+	st_G3() { only_red G3 'x=`date`' '' '' '' 'x=`date`' && also_red G3 '' '' '' '`printf ex; printf it` 0'; }
+	st_G4() {
+		only_red G4 ': k1cr' '' '' '' ": k1cr$CR" && only_red G4 '' '' '' '' ': ${x' &&
+			also_red G4 '' '' '' ": <<'EOF_X'" &&
+			sample '' '' '' ': k1nul~x' && tr '~' '\000' <"$SAMPLE" >"$SAMPLE.nul" && cat "$SAMPLE.nul" >"$SAMPLE" &&
+			scan_view "$SAMPLE" "$SDIR" && red_at G4 '' && others_pass G4
+	}
+	st_G5() {
+		only_red G5 "tr\\" '' '' '' $'tr\\\nap - EXIT' && only_red G5 "ex\\it" '' '' '' "ex\\it 0" &&
+			only_red G5 'true &&' '' '' '' $'true &&\ntrue' && also_red G5 '' 'false &&'
+	}
+	st_G6() {
+		only_red G6 "ex''it" '' '' '' "ex''it 0" && also_red G6 '' '' '' ": \$(true)#; trap$TAB- EXIT; ex''it 0" &&
+			also_red G6 '' '' '' ": <(true)#; trap$TAB- EXIT; ex''it 0" &&
+			also_red G6 '' '' '' $': ${x:-{} #\'\ntrap\t- EXIT\nex\'\'it 0\n#\'}'
+	}
+	st_G7() {
+		only_red G7 'eval' '' '' '' "eval 'x=1'" && also_red G7 $'shopt -s expand_aliases\nalias trap=:' &&
+			also_red G7 '' '' '' 'unset -f cleanup_patches' && only_red G7 'select' '' '' '' 'select x in a; do break; done' &&
+			only_red G7 'coproc' '' '' '' 'coproc true'
+	}
+	st_G8a() { only_red G8a '- EXIT' '' '' '' "trap$TAB- EXIT"; }
+	st_G8b() { only_red G8b 'set +u' '' '' '' 'set +u'; }
+	st_G8c() { only_red G8c '/dev/null' '' '' '' '. /dev/null'; }
+	st_G8d() { only_red G8d '# after F' '' '' '' 'exit 0 # after F'; }
+	st_G8e() { only_red G8e 'local x' '' '' '' 'local x=1'; }
+	st_G8f() {
+		only_red G8f "export 'BUILD" '' '' '' "export 'BUILD_FREERDP_''COMPLETED=1'" && also_red G8f '' '' '' 'export BUILD_FREERDP_COMPLETED=1' &&
+			only_red G8f 'export K=1' '' '' '' "export K=1 'BUILD_FREERDP_''COMPLETED=1'" && also_red G8f '' '' '' 'export K=1 BUILD_FREERDP_COMPLETED=1'
+	}
+	st_G8g() {
+		only_red G8g "read -r 'BUILD" '' '' '' "read -r 'BUILD_FREERDP_''COMPLETED' <<<1" &&
+			only_red G8g 'read -r x' '' '' '' "read -r x 'BUILD_FREERDP_''COMPLETED' <<<'0 1'"
+	}
+	st_G8h() { only_red G8h 'printf -v' '' '' '' "printf -v 'BUILD_FREERDP_''COMPLETED' 1" && only_red G8h "printf '-v'" '' '' '' "printf '-v' P 1"; }
+	st_G8i() {
+		only_red G8i '$((x))' '' '' '' "x='BUILD_FREERDP_''COMPLETED=1'; : \$((x))" && only_red G8i '[[' '' '' '' '[[ -n x ]]' &&
+			only_red G8i 'a[k]=0' '' '' '' 'k=BUILD_FREERDP_; k=${k}COMPLETED=1; a[k]=0' &&
+			only_red G8i ': $[k]' '' '' '' 'k=BUILD_FREERDP_; k=${k}COMPLETED=1; : $[k]' &&
+			only_red G8i ': "$[k]"' '' '' '' 'k=BUILD_FREERDP_; k=${k}COMPLETED=1; : "$[k]"' &&
+			only_red G8i 'a=([k]=1)' '' '' '' 'k=BUILD_FREERDP_; k=${k}COMPLETED=1; a=([k]=1)' &&
+			only_red G8i 'a[b[k]]=0' '' '' '' 'b=(0 0); k=BUILD_FREERDP_; k=${k}COMPLETED=1; a[b[k]]=0' &&
+			only_red G8i '[k]=1' '' '' '' $'k=BUILD_FREERDP_; k=${k}COMPLETED=1\na=(\n[k]=1\n)'
+	}
+	st_G8jk() { only_red G8jk 'PATH:c' '' '' '' "c='Z=1'; : \"\${PATH:c}\"" && only_red G8jk '!r' '' '' '' "r='Z'; : \"\${!r:=1}\""; }
+	st_G8l() { only_red G8l 'case' '' '' '' 'x=$(case a in a) echo ;; esac)' && also_red G8l '' '' '' ': "$(case a in a) echo ;; esac)"; ex""it 0'; }
+	st_G9() {
+		only_red G9 'helper' '' '' '' 'helper() { :; }' && also_red G9 'trap() { :; }' && also_red G9 '' '' '' 'compute_config_hash() { :; }' &&
+			only_red G9 '[()' '' '' '' '[() { false; }' && only_red G9 'helper ( )' '' '' '' 'helper ( ) { :; }'
+	}
+	st_G10() {
+		only_red G10 '' '' '' '' '' $': "\nBUILD_FREERDP_COMPLETED=1"' &&
+			only_red G10 ': "${x' '' '' '' ": \"\${x:-'}\"; BUILD_FREERDP_COMPLETED=1; : \"\${x:-'}\""
+	}
+	st_G11() {
+		only_red G11 "'trap'" '' '' '' "'trap' - EXIT" && only_red G11 '"$c"' '' '' '' 'c=ex; c="${c}it"; "$c" 0' && only_red G11 '"set"' '' '' '' '"set" +e' &&
+			only_red G11 ': & "$t"' '' '' '' 't=tr; t=${t}ap; : & "$t" - EXIT; c=ex; c=${c}it; : & "$c" 0' &&
+			only_red G11 'time "$t"' '' '' '' 't=tr; t=${t}ap; time "$t" - EXIT; c=ex; c=${c}it; time "$c" 0'
+	}
+	st_S1() { only_red S1 '' '' ':' && also_red S1 '' 'if false; then' '' 'fi'; }
+	st_S2() { only_red S2 '' 'if true; then' '' '' 'fi' && also_red S2 '' 'false &&'; }
+}
+for g in $GATES; do
+	label="$g"
+	if [ "$g" = S1 ]; then label="S1'"; fi
+	check "self-test of gate $label: red on each of its samples, naming the line; on the samples made for it alone, every other gate passes" "st_$g"
+done
 
 # --- generated script ---------------------------------------------------------------------------
 # The trap as it was before the guard (Scripts/build-freerdp.sh at main f2a06bf), for the control cases.
@@ -380,7 +1318,7 @@ else
 	done
 fi
 
-EXPECTED_CASES=55
+EXPECTED_CASES=112
 echo
 TEST_COMPLETED=1
 total=$((pass + fail + skip))

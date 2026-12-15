@@ -909,11 +909,11 @@ for how in bash32 shebang; do
 done
 
 EXPECTED_CASES=576
+if [ $((pass + fail)) -ne "$EXPECTED_CASES" ]; then
+	bad "case tally: $((pass + fail)) cases reported, expected $EXPECTED_CASES -- a case was removed, produced no verdict, or was added"
+fi
 echo
 TEST_COMPLETED=1
-if [ $((pass + fail)) -ne "$EXPECTED_CASES" ]; then
-	bad "case tally: $((pass + fail)) cases reported, expected $EXPECTED_CASES -- a case produced no verdict or a case was added"
-fi
 if [ "$fail" -eq 0 ]; then
 	echo "test-package-app: PASS $pass cases, 0 failed (system bash $BASH_VER)"
 else
