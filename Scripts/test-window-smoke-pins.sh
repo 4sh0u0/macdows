@@ -29,6 +29,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 SRC="${1:-$REPO_ROOT/Tools/window-smoke/main.swift}"
 FAILURES=0
+# Every pin() call below is counted; the total must equal EXPECTED_PINS, so a deleted pin or a loop
+# that never ran is red rather than silently green. Bump it when a pin is deliberately added or
+# removed.
+PINS=0
+EXPECTED_PINS=167
 
 if [ ! -f "$SRC" ]; then
 	printf 'FAIL  %-52s %s\n' "source present" "no such file: $SRC"
@@ -36,6 +41,7 @@ if [ ! -f "$SRC" ]; then
 fi
 
 pin() { # pin <expected> <actual> <name>
+	PINS=$((PINS + 1))
 	if [ "$1" = "$2" ]; then
 		printf 'PASS  %-52s %s\n' "$3" "expected=$1 got=$2"
 	else
@@ -516,6 +522,11 @@ fi
 # This harness never reads or writes this Mac's pasteboard: no NSPasteboard in ANY of its sources
 # (comments included -- a name in prose is a cheap price for a closed rule).
 pin 0 "$(cat "$(dirname "$SRC")"/*.swift | grep -c 'NSPasteboard' || true)" "no NSPasteboard anywhere in Tools/window-smoke"
+
+if [ "$PINS" -ne "$EXPECTED_PINS" ]; then
+	printf 'FAIL  %-52s %s\n' "pin count" "expected=$EXPECTED_PINS got=$PINS"
+	FAILURES=$((FAILURES + 1))
+fi
 
 echo "== summary =="
 printf 'failures=%s\n' "$FAILURES"

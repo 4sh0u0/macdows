@@ -57,6 +57,10 @@ SWIFT_SRC="${1:-$SCRIPT_DIR/display_mode.swift}"
 COMMAND_SRC="${2:-$SCRIPT_DIR/display-mode.command}"
 SUITE_SRC="${3:-$SCRIPT_DIR/test-display-mode-offline.sh}"
 FAILURES=0
+# Every pin() call below is counted; the total must equal EXPECTED_PINS, so a deleted pin is red
+# rather than silently green. Bump it when a pin is deliberately added or removed.
+PINS=0
+EXPECTED_PINS=16
 
 for f in "$SWIFT_SRC" "$COMMAND_SRC" "$SUITE_SRC"; do
 	if [ ! -f "$f" ]; then
@@ -66,6 +70,7 @@ for f in "$SWIFT_SRC" "$COMMAND_SRC" "$SUITE_SRC"; do
 done
 
 pin() { # pin <expected> <actual> <name>
+	PINS=$((PINS + 1))
 	if [ "$1" = "$2" ]; then
 		printf 'PASS  %-58s %s\n' "$3" "expected=$1 got=$2"
 	else
@@ -147,6 +152,11 @@ echo "== negative: the offline suite carries only synthetic fixture numbers (gat
 # TOKENS themselves are fine (that is the whole point of a synthetic fixture); only these four
 # specific numbers and 180 are not.
 pin 0 "$(grep -cE "$FORBIDDEN_NUMBERS" "$SUITE_SRC" || true)" "test-display-mode-offline.sh carries no standalone real-panel/refresh number"
+
+if [ "$PINS" -ne "$EXPECTED_PINS" ]; then
+	printf 'FAIL  %-58s %s\n' "pin count" "expected=$EXPECTED_PINS got=$PINS"
+	FAILURES=$((FAILURES + 1))
+fi
 
 echo "== summary =="
 printf 'failures=%s\n' "$FAILURES"

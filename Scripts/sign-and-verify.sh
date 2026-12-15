@@ -201,7 +201,7 @@ cleanup_on_exit() {
 	trap '' HUP
 	if [ "$status" -eq 0 ] && [ "$SIGN_AND_VERIFY_COMPLETED" -ne 1 ]; then
 		status=1
-		printf '[%s] ERROR: exiting with status 0 before the script completed (bash 3.2 after an unbound variable, or an interrupting signal); failing closed\n' "$(basename "$0")" >&2
+		printf "[%s] ERROR: read exit status 0 before the script completed (an unbound variable under bash 3.2, or a signal); exiting 1, except after a signal, where the shell still ends with the signal's status\n" "$(basename "$0")" >&2
 	fi
 	if [ -n "$SV_CHECK_PID" ]; then
 		if kill -0 "$SV_CHECK_PID" 2>/dev/null; then

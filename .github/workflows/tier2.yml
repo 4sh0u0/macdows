@@ -247,6 +247,10 @@ jobs:
         # wildcards): the pattern requires "(/bin/bash 3.2." on purpose, so an image whose system
         # bash is another version turns this step red as a reminder that the bash 3.2 half of the
         # coverage is gone.
+        # The pattern cannot tell whether the PATH half is a newer bash: on the runner image this
+        # step first ran on, the bash on PATH was 3.2.57 as well, so both halves measured bash 3.2
+        # there (its verdict line named 3.2.57 for the system bash and for the PATH bash).
+        # A bash newer than 3.2 is only measured on a machine that carries one on PATH.
         timeout-minutes: 5
         run: |
           set -euo pipefail
@@ -509,19 +513,19 @@ jobs:
         # states that as its contract. It cannot run on Tier 1 only because ubuntu has no
         # Swift toolchain.
         #
-        # --no-parallel is not a convenience: all 36 test files here are swift-testing, which
-        # runs test functions CONCURRENTLY by default, and CRDPQueueHardeningTests /
-        # CRDPQueueTests are queue stress tests that deliberately BUSY-WAIT on the calling
-        # thread (`while group.wait(timeout: .now()) == .timedOut { ... }`, one of them with no
-        # yield in the loop at all -- deliberately, so the drain path is exercised under real
-        # contention) while their producers run on DispatchQueue.global(). On a maintainer's
-        # many-core Mac there is always a spare core for the producers. On a standard GitHub
-        # macOS runner, which has a small handful, several of those spinners scheduled at once
-        # starve each other: run 2 of this lane stalled the moment the test functions started
-        # and produced NOT ONE line of output for the next 54 minutes, until the job timeout
-        # killed it (the orphan `swiftpm-testing` process in the cleanup log is the tail of it).
-        # Serialised, each stress test gets the whole machine, which is the shape it was
-        # written for. Nothing is skipped, disabled or quarantined -- every test still runs.
+        # --no-parallel is not a convenience: every test file here imports Testing (swift-testing;
+        # none imports XCTest), which runs test functions CONCURRENTLY by default, and
+        # CRDPQueueHardeningTests / CRDPQueueTests are queue stress tests that deliberately
+        # BUSY-WAIT on the calling thread (`while group.wait(timeout: .now()) == .timedOut { ... }`,
+        # one of them with no yield in the loop at all -- deliberately, so the drain path is
+        # exercised under real contention) while their producers run on DispatchQueue.global(). On a
+        # maintainer's many-core Mac there is always a spare core for the producers. On a standard
+        # GitHub macOS runner, which has a small handful, several of those spinners scheduled at
+        # once starve each other: run 2 of this lane stalled the moment the test functions started
+        # and produced NOT ONE line of output for the next 54 minutes, until the job timeout killed
+        # it (the orphan `swiftpm-testing` process in the cleanup log is the tail of it).
+        # Serialised, each stress test gets the whole machine, which is the shape it was written
+        # for. Nothing is skipped, disabled or quarantined -- every test still runs.
         #
         # If this ever needs to go parallel again, the fix belongs in those two files (yield in
         # the spin, or mark them .serialized), not here.
