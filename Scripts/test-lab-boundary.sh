@@ -60,7 +60,18 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib.sh"
 
 TEST_DIR="$(mktemp -d "${TMPDIR:-/tmp}/macdows-lab-boundary.XXXXXX")"
-trap 'rm -rf "$TEST_DIR"' EXIT
+TEST_COMPLETED=0
+# shellcheck disable=SC2329,SC2317  # invoked by the EXIT trap below
+cleanup_on_exit() {
+	local status=$?
+	if [ "$status" -eq 0 ] && [ "$TEST_COMPLETED" -ne 1 ]; then
+		status=1
+		echo "test-lab-boundary: ERROR exiting with status 0 before the suite completed; failing closed"
+	fi
+	rm -rf "$TEST_DIR"
+	exit "$status"
+}
+trap cleanup_on_exit EXIT
 
 ALLOWED_V4="192.0.2.0/24"
 ALLOWED_V6="2001:db8::/32"
@@ -849,6 +860,7 @@ else
 fi
 
 echo
+TEST_COMPLETED=1
 if [ "$FAILURES" -eq 0 ]; then
 	SUMMARY="all boundary-gate cases passed"
 	if [ "$SKIPPED" -ne 0 ]; then

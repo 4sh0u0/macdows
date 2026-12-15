@@ -209,7 +209,7 @@ jobs:
         # call and fail; the cases assert that none of them was called. It needs no FreeRDP
         # prefix. package-app.sh does not verify notarization: it is meant to run only after the
         # release gate (Scripts/sign-and-verify.sh --release, then notarization and stapling),
-        # and of the ticket it only checks that codesign reports one as stapled. 574 cases; a
+        # and of the ticket it only checks that codesign reports one as stapled. 576 cases; a
         # count that drops means a case stopped running, so the verdict line is matched
         # exactly, down to the system bash, as in the step above.
         timeout-minutes: 5
@@ -219,9 +219,44 @@ jobs:
           ./Scripts/test-package-app.sh | tee "$SUITE_LOG"
           LAST_LINE="$(tail -n1 "$SUITE_LOG")"
           case "$LAST_LINE" in
-            "test-package-app: PASS 574 cases, 0 failed (system bash 3.2."*")") ;;
+            "test-package-app: PASS 576 cases, 0 failed (system bash 3.2."*")") ;;
             *)
-              echo "::error::package-app suite: expected a final 'test-package-app: PASS 574 cases, 0 failed (system bash 3.2.x)' line; got '${LAST_LINE}' -- see the log above."
+              echo "::error::package-app suite: expected a final 'test-package-app: PASS 576 cases, 0 failed (system bash 3.2.x)' line; got '${LAST_LINE}' -- see the log above."
+              exit 1
+              ;;
+          esac
+
+      - name: build-freerdp exit-trap suite (generated script, fake git; system /bin/bash 3.2 and the bash on PATH)
+        # Scripts/build-freerdp.sh ends its run through the EXIT trap cleanup_patches, which reverts
+        # the patch queue and then exits with the status it read. Under the macOS system /bin/bash
+        # (3.2.57) with `set -e` and `set -u` both on, a death on an unbound variable can leave $?
+        # at 0 inside that trap, so a trap that ends in `exit "$status"` exits 0 after the script died
+        # half-way (measured on the trap cut out of the script, not on a real build); the trap now
+        # turns a status of 0 into 1 until the success sentinel is set on the script's last line.
+        # Tier 1 is ubuntu with no bash 3.2, so the behaviour is only checkable here.
+        # Scripts/test-build-freerdp-trap.sh never runs build-freerdp.sh: it pulls the piece from the
+        # sentinel's start through the trap, and the last line, out of it (and goes red when one is
+        # missing or has another shape), puts them
+        # into a generated script with a fake git, and measures the final exit status under
+        # /bin/bash and under the bash on PATH for each way of ending, with source pins on the
+        # sentinel that hold under every interpreter. It needs no FreeRDP prefix, no submodule and
+        # no network. Under another bash, the guard-message checks and the control case that need
+        # bash 3.2 are printed as SKIP and counted in the verdict line.
+        # 55 cases; a count that drops means a case stopped running, so the verdict line is matched
+        # on the case count and the system bash (the skip count and the PATH bash version are
+        # wildcards): the pattern requires "(/bin/bash 3.2." on purpose, so an image whose system
+        # bash is another version turns this step red as a reminder that the bash 3.2 half of the
+        # coverage is gone.
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          SUITE_LOG="${RUNNER_TEMP:-/tmp}/test-build-freerdp-trap.log"
+          ./Scripts/test-build-freerdp-trap.sh | tee "$SUITE_LOG"
+          LAST_LINE="$(tail -n1 "$SUITE_LOG")"
+          case "$LAST_LINE" in
+            "test-build-freerdp-trap: PASS 55 cases ("*" skipped), 0 failed (/bin/bash 3.2."*")") ;;
+            *)
+              echo "::error::build-freerdp trap suite: expected a final 'test-build-freerdp-trap: PASS 55 cases (N skipped), 0 failed (/bin/bash 3.2.x; PATH bash ...)' line; got '${LAST_LINE}' -- see the log above."
               exit 1
               ;;
           esac

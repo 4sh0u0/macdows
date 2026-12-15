@@ -28,9 +28,11 @@
 #   - source pins on the script under test, and a direct test of its deletion guard
 #     (remove_own_tmp), sourced from the file's own text. The pins are a tripwire, not a proof:
 #     they look for listed words in the code with comment lines removed, and code that spells a
-#     tool or a path another way gets past them. One pin is text only and has no behaviour case:
-#     that run_child empties CHILD_PID after its wait (the kill in the EXIT trap is a builtin, so
-#     no stand-in can show which PID it was sent to).
+#     tool or a path another way gets past them. The pins on CHILD_PID are text only and have no
+#     behaviour case: that run_child empties CHILD_PID after its wait, and that nothing assigns
+#     it again after that (the kill in the EXIT trap is a builtin, so no stand-in can show which
+#     PID it was sent to). Not covered: an assignment that builds the name from pieces (eval, or
+#     a name in quoted pieces given to export, read or printf -v).
 #
 # Usage: Scripts/test-package-app.sh
 #   PACKAGE_APP_UNDER_TEST=<path>  test that copy of package-app.sh instead (a mutant). It is staged
@@ -345,6 +347,17 @@ check "the EXIT trap stops and waits for a running child before removing anythin
 # shellcheck disable=SC2016 # the $ in the grep pattern is a literal
 check "run_child empties CHILD_PID on the line after its wait" \
 	[ "$(awk '/^run_child\(\) \{$/{g=1} g{print} g && /^}$/{exit}' "$TARGET_IN" | grep -A1 -x '[[:space:]]*wait "\$CHILD_PID" || rc=\$?' | grep -cx '[[:space:]]*CHILD_PID=""')" -eq 1 ]
+# The two pins below close the gap the pin above leaves: it does not see CHILD_PID being set to $!
+# again after run_child emptied it. The first is the whole list of code lines that name CHILD_PID,
+# in file order (the initial empty value, the EXIT trap's four lines, run_child's three).
+child_pid_lines="$(printf '%s\n' "$CODE" | { grep -F 'CHILD_PID' || true; } | sed -e 's/^[[:space:]]*//' | tr '\n' '|')"
+# shellcheck disable=SC2016 # the $ in the expected text is a literal
+child_pid_want='CHILD_PID=""|if [ -n "$CHILD_PID" ]; then|kill -TERM "$CHILD_PID" 2>/dev/null|wait "$CHILD_PID" 2>/dev/null|CHILD_PID=""|CHILD_PID=$!|wait "$CHILD_PID" || rc=$?|CHILD_PID=""|'
+check "the code lines that name CHILD_PID are exactly these eight, in this order (initial empty value, EXIT trap, run_child)" \
+	[ "$child_pid_lines" = "$child_pid_want" ]
+# shellcheck disable=SC2016 # the $ in the grep pattern is a literal
+check "CHILD_PID is assigned from \$! once and emptied three times (four lines that contain CHILD_PID=)" \
+	[ "$(count 'CHILD_PID=\$!')/$(count 'CHILD_PID=""')/$(count 'CHILD_PID=')" = "1/3/4" ]
 check "no bare \"\${NAME[@]}\" expansion of a possibly empty array" [ "$(count '"\$\{[A-Za-z_]+\[@\]\}"')" -eq 0 ]
 
 echo "== deletion guard, sourced from the script's own text"
@@ -895,7 +908,7 @@ for how in bash32 shebang; do
 	done
 done
 
-EXPECTED_CASES=574
+EXPECTED_CASES=576
 echo
 TEST_COMPLETED=1
 if [ $((pass + fail)) -ne "$EXPECTED_CASES" ]; then
