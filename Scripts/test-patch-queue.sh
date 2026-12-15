@@ -23,7 +23,17 @@ CHECK="$SCRIPT_DIR/check-patch-queue.sh"
 FREERDP_SRC="$REPO_ROOT/ThirdParty/FreeRDP"
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/patch-queue-test.XXXXXX")"
-trap 'rm -rf "$TMP"' EXIT
+TEST_COMPLETED=0
+cleanup_on_exit() {
+    local status=$?
+    if [ "$status" -eq 0 ] && [ "$TEST_COMPLETED" -ne 1 ]; then
+        status=1
+        echo "test-patch-queue: ERROR exiting with status 0 before the suite completed; failing closed"
+    fi
+    rm -rf "$TMP"
+    exit "$status"
+}
+trap cleanup_on_exit EXIT
 
 pass=0
 fail=0
@@ -475,4 +485,5 @@ fi
 
 echo
 echo "$pass passed, $fail failed"
+TEST_COMPLETED=1
 [ "$fail" -eq 0 ]

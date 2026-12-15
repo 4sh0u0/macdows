@@ -18,7 +18,17 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUILD_FFMPEG="$SCRIPT_DIR/build-ffmpeg.sh"
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/ffmpeg-prefix-test.XXXXXX")"
-trap 'rm -rf "$TMP"' EXIT
+TEST_COMPLETED=0
+cleanup_on_exit() {
+    local status=$?
+    if [ "$status" -eq 0 ] && [ "$TEST_COMPLETED" -ne 1 ]; then
+        status=1
+        echo "test-build-ffmpeg-prefix: ERROR exiting with status 0 before the suite completed; failing closed"
+    fi
+    rm -rf "$TMP"
+    exit "$status"
+}
+trap cleanup_on_exit EXIT
 
 pass=0
 fail=0
@@ -81,4 +91,5 @@ make_prefix "$TMP/other-version" no avcodec avutil swresample swscale
 check "foreign version stamp rebuilds" 1 "no version stamp" "$TMP/other-version"
 
 echo "== build-ffmpeg prefix freshness: $pass passed, $fail failed"
+TEST_COMPLETED=1
 [ "$fail" -eq 0 ]

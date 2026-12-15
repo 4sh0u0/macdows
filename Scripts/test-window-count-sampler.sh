@@ -65,7 +65,17 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 SRC="${1:-$REPO_ROOT/Tools/window-count-sampler/main.swift}"
 BIN="${WCS_BIN:-}"
 TEST_DIR="$(mktemp -d "${TMPDIR:-/tmp}/window-count-sampler.XXXXXX")"
-trap 'rm -rf "$TEST_DIR"' EXIT
+TEST_COMPLETED=0
+cleanup_on_exit() {
+	local status=$?
+	if [ "$status" -eq 0 ] && [ "$TEST_COMPLETED" -ne 1 ]; then
+		status=1
+		echo "test-window-count-sampler: ERROR exiting with status 0 before the suite completed; failing closed"
+	fi
+	rm -rf "$TEST_DIR"
+	exit "$status"
+}
+trap cleanup_on_exit EXIT
 FAILURES=0
 NOT_RUN=0
 
@@ -582,4 +592,5 @@ fi
 
 echo "== summary =="
 printf 'failures=%s not_run=%s\n' "$FAILURES" "$NOT_RUN"
+TEST_COMPLETED=1
 [ "$FAILURES" -eq 0 ]

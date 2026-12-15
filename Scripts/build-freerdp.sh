@@ -213,8 +213,17 @@ if [ "$FORCE" -eq 0 ] && [ -f "$MANIFEST" ] && [ -f "$INSTALL_PREFIX/lib/libfree
 fi
 
 # --- Apply patches, always revert on exit (submodule stays pristine at rest) --------
+# Success sentinel, set to 1 as the last command of this script. With `set -e` and `set -u` both
+# on, the macOS system bash 3.2 can leave $? at 0 inside an EXIT trap after a death on an unbound
+# variable, so the trap does not trust $? alone: a status of 0 before the sentinel is set is
+# turned into 1.
+BUILD_FREERDP_COMPLETED=0
 cleanup_patches() {
 	local status=$?
+	if [ "$status" -eq 0 ] && [ "$BUILD_FREERDP_COMPLETED" -ne 1 ]; then
+		status=1
+		log "ERROR: cleanup_patches read status 0 before the script completed (an unbound variable under bash 3.2, or a signal); the status becomes 1, except after a signal, where the shell still exits with the signal's status"
+	fi
 	if [ "${#PATCHES[@]}" -gt 0 ]; then
 		log "Reverting applied patches (submodule checkout must stay pristine at rest)"
 		local i
@@ -423,3 +432,4 @@ for old in "${OLD_CONFIGS[@]:-}"; do
 	log "Pruning older build: $old"
 	rm -rf "$old"
 done
+BUILD_FREERDP_COMPLETED=1
