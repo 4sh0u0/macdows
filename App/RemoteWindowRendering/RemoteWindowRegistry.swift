@@ -538,12 +538,18 @@ final class RemoteWindowRegistry {
     ///
     /// PER INSTANCE, unlike the two `static` bits above -- gate r1 (2026-09-18) caught the first
     /// draft writing "once per session" about a `static`. The quantity this one reports is a
-    /// property of ONE session (`session.advertisedDesktopScaleFactor` is assigned per connect,
-    /// `AppDelegate`), and this registry is built per connect against that session, so the
-    /// instance IS the session here. A process-wide bit would let a first connection that
-    /// advertised an unmeasured value silence the report for every later connection in the same
-    /// process -- and a run record, which registers this line as fired/not-fired for the session
-    /// it is reading, would then record "not fired" for a session that did take the fallback.
+    /// property of ONE session (`session.advertisedDesktopScaleFactor` is assigned at connect in
+    /// `AppDelegate`, and again by `ReconnectTopologyRefresh.refreeze` on each in-place
+    /// reconnect), and this registry is built at connect against that session and keeps it
+    /// across the session's in-place reconnects, so the instance IS the session here. A
+    /// process-wide bit would let a first connection that advertised an unmeasured value silence
+    /// the report for every later connection in the same process -- and a run record, which
+    /// registers this line as fired/not-fired for the session it is reading, would then record
+    /// "not fired" for a session that did take the fallback. The same instance also serves every
+    /// in-place reconnect of that session, and nothing ever clears this bit once the report has
+    /// fired, so the one-shot is shared across those reconnects: a session reports at most once,
+    /// and a value assigned by a later in-place reconnect that is still unmeasured is not
+    /// reported again.
     /// The two above stay `static` deliberately: what they report is a property of the PROCESS's
     /// wiring (no provider injected) or of the machine (no usable display), not of a session.
     private var warnedUnmeasuredDesktopScaleAdvertisement = false
@@ -567,8 +573,9 @@ final class RemoteWindowRegistry {
         self.topologyProvider = topologyProvider
         self.macKeyboardType = Self.detectKeyboardType()
         // ADR-0015 §5.A: the session's snapshot is taken at CONNECT. This initializer is that
-        // moment for a registry built per connection (`App/Macdows/AppDelegate.swift`,
-        // `Tools/window-smoke/main.swift`, both before `CRSession.start()`). The
+        // moment for the first connection a registry serves (`App/Macdows/AppDelegate.swift`
+        // builds a new registry at each connect; `Tools/window-smoke/main.swift` builds one for
+        // the whole run; both before `CRSession.start()`). The
         // only other freeze is `prepareForReconnect()`, the connect moment for a registry that a
         // caller REUSES across connections; see `refreshSessionTopology(reason:)`.
         refreshSessionTopology(reason: "connect")
@@ -679,7 +686,8 @@ final class RemoteWindowRegistry {
     /// Re-freezes `sessionTopology` from the provider. Called from exactly two places, and both
     /// of them are a connect moment for this registry:
     ///
-    ///  * `init` — for a caller that builds a registry per connection (`AppDelegate.swift`).
+    ///  * `init` — the first connection a registry serves (`AppDelegate.swift` builds a new
+    ///    registry at each connect).
     ///  * `prepareForReconnect(refreezingTopologyWith:)` — for a caller that REUSES one registry across connections.
     ///    That is not hypothetical, and r1 review corrected this comment on the point:
     ///    `CRSession.h` states the `shutdownAndWait()` → `start()` pairing *is*
@@ -3699,7 +3707,8 @@ final class RemoteWindowRegistry {
     }
 
     /// Explicit between-connections reset, for callers that drive reconnects themselves
-    /// and keep the provider -- today only tests call this spelling. Necessary because a `shutdownAndWait`
+    /// and keep the provider -- today only tests call this spelling.
+    /// That reset is necessary because a `shutdownAndWait`
     /// leaves NOTHING for a drain to deliver -- its own step-4 loop consumes the
     /// `.disconnected` event and its final step bumps the generation, after which
     /// `drainEventsWithHandler` discards every remaining (now stale-generation) event --
@@ -3718,7 +3727,7 @@ final class RemoteWindowRegistry {
     /// post-`shutdownAndWait` drain delivers nothing, so the generation change is never observed
     /// on this side at all. Called after `shutdownAndWait()` and before the next `start()`
     /// (`Tools/window-smoke/main.swift` runs the same sequence through the other overload), which is exactly the
-    /// pre-connect moment `init` occupies for a per-connection registry.
+    /// pre-connect moment `init` occupies for a registry's first connection.
     ///
     /// adr/0019 §2 lane C: this spelling is the no-refresh branch of
     /// `prepareForReconnect(refreezingTopologyWith:)` — "keep the provider you already have" —

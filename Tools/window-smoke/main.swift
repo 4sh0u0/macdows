@@ -4490,14 +4490,18 @@ final class WindowSmokeDelegate: NSObject, NSApplicationDelegate {
     ///
     /// **The LIVE provider, deliberately not `StaticDisplayTopologyProvider`** -- and this is the
     /// one place where this harness must NOT copy `AppDelegate.swift`'s shape. The App builds a
-    /// fresh registry per connect and never reconnects in place, so wrapping the frozen snapshot
-    /// there is exactly right. This harness REUSES one registry across a `WINDOW_SMOKE_CYCLES`
-    /// soak (`RemoteWindowRegistry.swift:479-508`), and its `prepareForReconnect()` re-take reads
-    /// `topologyProvider.currentTopology`: behind a static wrapper that re-take would return the
-    /// first cycle's data forever while `sessionTopologyFreezeCount` still counted up, i.e. the
-    /// pin would pass on a re-take that measured nothing. The invariant is preserved instead by
-    /// ORDER, which `freezeAndApplyDesktopSize(to:reason:)` owns: freeze, re-assign the desktop
-    /// size, then `prepareForReconnect()`, in one main-actor turn.
+    /// fresh registry per connect and reconnects it in place, and the `refreezingTopologyWith:`
+    /// closure of that reconnect hands the registry a new static snapshot, so
+    /// wrapping the frozen snapshot there is exactly right. This harness REUSES one registry
+    /// across a `WINDOW_SMOKE_CYCLES` soak (the doc comment of `refreshSessionTopology(reason:)`
+    /// in `RemoteWindowRegistry.swift`), and its `prepareForReconnect(refreezingTopologyWith:)`
+    /// re-take reads `topologyProvider.currentTopology`: behind a static wrapper that this
+    /// harness's closure never replaces, that re-take would return the first cycle's data
+    /// forever while `sessionTopologyFreezeCount` still counted up, i.e. the pin would pass on
+    /// a re-take that measured nothing. The invariant is preserved instead by ORDER: the
+    /// closure calls `freezeAndApplyDesktopSize(to:reason:)`, which freezes and re-assigns the
+    /// desktop size, and the registry runs that closure before it tears anything down, in one
+    /// main-actor turn.
     private let displayTopology = DisplayTopologyProvider()
 
     /// The desktop size (remote px) this run last froze and handed to `CRSession`, or `nil` if a
@@ -5301,11 +5305,13 @@ final class WindowSmokeDelegate: NSObject, NSApplicationDelegate {
         // M1 L9 (adr/0015 §3 rules 1-4, §5.A.4): freeze this session's topology and hand the
         // derived desktop size to `CRSession` BEFORE the registry is built. Order is load-bearing
         // in both directions. `RemoteWindowRegistry.init` freezes its own snapshot from
-        // `topologyProvider.currentTopology` (`RemoteWindowRegistry.swift:389`), and
+        // `topologyProvider.currentTopology` (via `refreshSessionTopology(reason:)` in
+        // `RemoteWindowRegistry.swift`), and
         // `freezeSessionSnapshot()` is what refreshes that value -- so freezing first is what
         // makes the Y-flip anchor and the desktop size come from one `NSScreen` read rather than
         // two. Assigning the size first additionally arms the registry's own divergence check
-        // (`RemoteWindowRegistry.swift:509-534`), which is skipped while `desktopWidth` is still 0.
+        // (the check in `refreshSessionTopology(reason:)` in `RemoteWindowRegistry.swift`),
+        // which is skipped while `desktopWidth` is still 0.
         freezeAndApplyDesktopSize(to: newSession, reason: "connect")
         registry = RemoteWindowRegistry(session: newSession, topologyProvider: displayTopology)
         // TEMPORARY debug instrumentation (2026-08-23 Z-order reversal investigation) --
@@ -5416,16 +5422,18 @@ final class WindowSmokeDelegate: NSObject, NSApplicationDelegate {
     /// is ready to that frame actually being presented" number the poll-vs-push
     /// architecture change directly controls, and the fair, like-for-like point of
     /// comparison against the old timer's own ~100ms average wait.
-    /// M1 L9's half of adr/0015 §5.A.4, and the whole of what `RemoteWindowRegistry.swift:500-508`
-    /// calls "what the caller still owes".
+    /// M1 L9's half of adr/0015 §5.A.4, and the whole of what the doc comment of
+    /// `refreshSessionTopology(reason:)` in `RemoteWindowRegistry.swift` calls "what the caller
+    /// still owes".
     ///
     /// Takes this connection's topology snapshot and assigns the desktop size derived from THAT
     /// SAME read to `CRSession` (§3 rule 3's `desktopSizePx`, remote px). Called at exactly the
     /// two connect moments this harness has: once before the registry is constructed, and once
-    /// per soak cycle immediately before `prepareForReconnect()` -- in that order, in the same
-    /// main-actor turn. The registry cannot re-send a desktop size itself (that is renegotiation,
-    /// W4's, and M1's MUST-NOT list forbids it), so a reconnect keeps the anchor and the desktop
-    /// size from one read only because this runs first.
+    /// per soak cycle inside the `refreezingTopologyWith:` closure of
+    /// `prepareForReconnect(refreezingTopologyWith:)`, ahead of that call's teardown -- in that
+    /// order, in the same main-actor turn. The registry cannot re-send a desktop size itself
+    /// (that is renegotiation, W4's, and M1's MUST-NOT list forbids it), so a reconnect keeps
+    /// the anchor and the desktop size from one read only because this runs first.
     ///
     /// `nil` return = no usable display, and then **nothing is assigned** (§5.A.6): `0 x 0` would
     /// make FreeRDP fall back to a 1024x768 desktop (`CRSession.h:285-286`), which is the original
@@ -5716,23 +5724,26 @@ final class WindowSmokeDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The ADR §5 reconnect re-take, pinned. `RemoteWindowRegistry.sessionTopologyFreezeCount`
-    /// (`RemoteWindowRegistry.swift:462-477`) counts 1 for `init` plus one per
-    /// `prepareForReconnect()`; the App target has no test bundle, so this harness is the only
-    /// assertion surface that re-take has. `expectedReconnects` is the number of cycles that
+    /// (its doc comment and declaration in `RemoteWindowRegistry.swift`) counts 1 for `init`
+    /// plus one per `prepareForReconnect(refreezingTopologyWith:)` call; the App target has no
+    /// test bundle, so this harness is the only assertion surface that re-take has.
+    /// `expectedReconnects` is the number of cycles that
     /// actually finished (0 for a single-run), not `WINDOW_SMOKE_CYCLES`, so an aborted soak
     /// still states an exact expectation rather than an approximate one.
     ///
     /// **PROVENANCE — this assertion is L7's handoff, not L9 inventing a gate.** L7 could not pin
     /// its own seam (no test bundle) and wrote the pin's exact form into the registry: "after an
-    /// N-cycle `WINDOW_SMOKE_CYCLES` soak (one `prepareForReconnect()` per finished cycle),
-    /// `sessionTopologyFreezeCount == N + 1`. A value of 1 means the re-take never fired … Handed
-    /// to L9 in `task-L7-report.md` as a wave-3 harness item" (`RemoteWindowRegistry.swift:462-477`),
-    /// and the caller's own obligation that this pin guards is stated at
-    /// **`RemoteWindowRegistry.swift:500-508` (the `:503` L9 contract)**: freeze and re-assign the
-    /// desktop size in the same turn, before `prepareForReconnect()`. This is the observable half
-    /// of that contract. It is a NEW gating assertion for live runs (rev-L9 M-2, adjudicated
-    /// ACCEPTED by the controller): a soak whose re-take is broken now goes red where before it
-    /// went green, which is the point.
+    /// N-cycle `WINDOW_SMOKE_CYCLES` soak (one `prepareForReconnect` call per finished cycle, …),
+    /// **`sessionTopologyFreezeCount == N + 1`**. A value of 1 means the re-take never fired, …
+    /// Handed to L9 in `task-L7-report.md` as a wave-3 harness item" (the doc comment of
+    /// `sessionTopologyFreezeCount` in `RemoteWindowRegistry.swift`), and the caller's own
+    /// obligation that this pin guards is stated at **the "WHAT THE CALLER STILL OWES" paragraph of
+    /// the `refreshSessionTopology(reason:)` doc comment in `RemoteWindowRegistry.swift` (its L9
+    /// contract)**: freeze and re-assign the desktop size in the same turn, ahead of the re-take in
+    /// `prepareForReconnect(refreezingTopologyWith:)`. This is the observable half of that
+    /// contract. It is a NEW gating assertion for live runs (rev-L9 M-2, adjudicated ACCEPTED by
+    /// the controller): a soak whose re-take is broken now goes red where before it went green,
+    /// which is the point.
     private func topologyFreezeCountCheck(expectedReconnects: Int) -> (passed: Bool, message: String) {
         let expected = expectedReconnects + 1
         let actual = registry.sessionTopologyFreezeCount
@@ -6557,8 +6568,9 @@ final class WindowSmokeDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The visible windows as they stood at the END of the most recent cycle, captured before
-    /// `shutdownAndWait()` and `prepareForReconnect()` tear the registry down (`closeAllWindows()`
-    /// -> `windows.removeAll()`). `finishCycles()` judges the size bands against THIS list: after
+    /// `shutdownAndWait()` and `prepareForReconnect(refreezingTopologyWith:)` tear the registry
+    /// down (`closeAllWindows()` -> `windows.removeAll()`). `finishCycles()` judges the size
+    /// bands against THIS list: after
     /// the teardown `windowSnapshots()` is empty by construction, and a band pass over that would
     /// be a constant stated as evidence (review sizeband-finishcycles-r1 B1).
     private var lastCycleVisibleWindows: [RemoteWindowRegistry.WindowSnapshot] = []
@@ -6574,10 +6586,11 @@ final class WindowSmokeDelegate: NSObject, NSApplicationDelegate {
         // zero events and proved nothing). The registry offers an explicit reset for
         // exactly this driver; the empty-check right after is the structural sanity assert.
         //
-        // M1 L9 / adr/0015 §5.A.4, and the contract `RemoteWindowRegistry.swift:500-508` states
-        // in the caller's direction: `prepareForReconnect()` re-freezes the registry's snapshot
-        // from the LIVE provider, and this registry is reused across the whole soak. Re-deriving
-        // the desktop size here, before the teardown and in the same turn, is what keeps the next
+        // M1 L9 / adr/0015 §5.A.4, and the contract the `refreshSessionTopology(reason:)` doc
+        // comment in `RemoteWindowRegistry.swift` states in the caller's direction:
+        // `prepareForReconnect(refreezingTopologyWith:)` re-freezes the registry's snapshot from
+        // the LIVE provider, and this registry is reused across the whole soak. Re-deriving the
+        // desktop size here, before the teardown and in the same turn, is what keeps the next
         // connection's Y-flip anchor and its negotiated desktop size from one `NSScreen` read.
         //
         // adr/0019 §2 lane C (R-3 = K): this used to be two statements in this order, with a
@@ -6727,24 +6740,25 @@ final class WindowSmokeDelegate: NSObject, NSApplicationDelegate {
                 ?? "<not set -- no usable display at the last freeze, adr/0015 §5.A.6>")
             + DeclaredDesktopOverride.evidenceSuffix(overrideSet: declaredDesktopOverride != nil, assigned: declaredDesktopAssigned)
             + AdvertisedScaleKnob.evidenceSuffix(knob: advertisedScaleKnob, assigned: advertisedScaleAssigned))
-        // adr/0015 §5's reconnect re-take, pinned against the soak that actually ran: one freeze
-        // at connect plus one per finished cycle (`finishCycle` calls `freezeAndApplyDesktopSize`
-        // then `prepareForReconnect()`). This is the assertion the registry's own doc comment
-        // hands to this harness -- the App target has no test bundle, so there is no other place
-        // it can be made.
+        // adr/0015 §5's reconnect re-take, pinned against the soak that actually ran: one freeze at
+        // connect plus one per finished cycle (`finishCycle` calls
+        // `prepareForReconnect(refreezingTopologyWith:)`; its closure runs
+        // `freezeAndApplyDesktopSize` before the registry's own re-take). This is the assertion the
+        // registry's own doc comment hands to this harness -- the App target has no test bundle, so
+        // there is no other place it can be made.
         let freezePin = topologyFreezeCountCheck(expectedReconnects: cycleResults.count)
         check(freezePin.passed, freezePin.message)
-        // The same size-band pass `finish()` runs, over the windows that were visible at the END
-        // of the last cycle (review sizeband-r3 m-1). Cycle mode's `tick()` returns before the
-        // per-tick scenarios (unicode-degrade target lock, focus rotation, extra apps), so the
-        // only size-band consumer on this exit is the band loop itself and the frozen-topology
+        // The same size-band pass `finish()` runs, over the windows that were visible at the END of
+        // the last cycle (review sizeband-r3 m-1). Cycle mode's `tick()` returns before the
+        // per-tick scenarios (unicode-degrade target lock, focus rotation, extra apps), so the only
+        // size-band consumer on this exit is the band loop itself and the frozen-topology
         // precondition guards exactly that (review sizeband-finishcycles-r2 I-1 corrected the
         // earlier "per-tick consumers" rationale). NOT over `registry.windowSnapshots()`: by the
         // time this runs, `finishCycle` has already torn the registry down
-        // (`prepareForReconnect()` -> `closeAllWindows()`), so that list is empty by construction
-        // -- `lastCycleVisibleWindows` is the snapshot taken before the teardown. A clean cycle
-        // leaves it empty; a winver the close leg failed to close is still mapped at cycle end
-        // and is exactly what gets judged here.
+        // (`prepareForReconnect(refreezingTopologyWith:)` -> `closeAllWindows()`), so that list is
+        // empty by construction -- `lastCycleVisibleWindows` is the snapshot taken before the
+        // teardown. A clean cycle leaves it empty; a winver the close leg failed to close is still
+        // mapped at cycle end and is exactly what gets judged here.
         _ = assertPlausibleContentBands(over: lastCycleVisibleWindows, check: check)
 
         let renderedCount = cycleResults.filter(\.rendered).count

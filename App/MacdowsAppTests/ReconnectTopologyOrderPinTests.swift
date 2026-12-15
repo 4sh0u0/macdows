@@ -133,7 +133,8 @@ struct ReconnectTopologyOrderPinTests {
             in: text) == 1)
     }
 
-    /// C-5. The fixture drives the only reconnect this tree performs today, and it now does so
+    /// C-5. The fixture reconnects a surviving session in place, as the App's
+    /// `App/SessionControl/ReconnectDriver.swift` does, and it now does so
     /// through the product call shape. `Tools/window-smoke` is not compiled into this bundle, so
     /// this is the only offline check that it did not quietly go back to two statements.
     ///

@@ -56,7 +56,7 @@ struct RemoteWindowRegistryLeftBorderTests {
     /// the end of this file builds its windows with it too, and its `WindowUpdate` with `kind:`.
     fileprivate final class WindowOrderStub: CRDPEvent {
         /// `WINDOW_ORDER_FIELD_*`, duplicated narrowly from the file-private `WindowOrderField`
-        /// in `RemoteWindowRegistry.swift:36-51` -- the same "duplicate the bits, not the
+        /// in `RemoteWindowRegistry.swift` -- the same "duplicate the bits, not the
         /// policy" precedent `Tools/window-smoke` follows for its own copy.
         static let fieldOwner: UInt32 = 0x0000_0002
         static let fieldTitle: UInt32 = 0x0000_0004

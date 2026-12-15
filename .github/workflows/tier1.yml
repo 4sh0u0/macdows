@@ -476,5 +476,21 @@ jobs:
           ./Scripts/check-patch-queue.sh
           # build-freerdp.sh's lab toggle through its --print-config-hash seam (needs cmake, ninja,
           # jq, shasum, git and the pinned submodule; CRDP_WITH_FFMPEG=0 inside the suite keeps it
-          # independent of a self-built ffmpeg). It says SKIP if a prerequisite is missing.
-          ./Scripts/test-build-freerdp-toggle.sh
+          # independent of a self-built ffmpeg). When a prerequisite is missing the suite prints a
+          # line starting with SKIP and exits 0, so its exit status alone cannot tell a skipped
+          # run from a passed one. Its output therefore goes to a file (no pipe, so the suite's
+          # own exit status is kept and checked first), is shown, and a line starting with SKIP
+          # fails the step: the same rule as the boundary suite step above, where a skip is
+          # tolerated on a developer machine and is a failure in CI.
+          TOGGLE_LOG="${RUNNER_TEMP:-/tmp}/freerdp-toggle.log"
+          TOGGLE_RC=0
+          ./Scripts/test-build-freerdp-toggle.sh > "$TOGGLE_LOG" 2>&1 || TOGGLE_RC=$?
+          cat "$TOGGLE_LOG"
+          if [ "$TOGGLE_RC" -ne 0 ]; then
+            exit "$TOGGLE_RC"
+          fi
+          # `grep -c ... >/dev/null` rather than `grep -q`, as in the boundary suite step above.
+          if grep -c '^SKIP' "$TOGGLE_LOG" >/dev/null; then
+            echo "::error::the build-freerdp toggle suite skipped on this runner -- see the SKIP line above. A prerequisite it names (cmake, ninja, jq, shasum, git or the checked-out FreeRDP submodule) is missing, so the toggle pins went unverified. A skip is tolerated on a developer machine; in CI it is a failure."
+            exit 1
+          fi

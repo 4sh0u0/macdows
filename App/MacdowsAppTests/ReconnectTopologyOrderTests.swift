@@ -190,7 +190,8 @@ struct ReconnectTopologyOrderTests {
     }
 
     /// C-3. The no-arg spelling is adr/0019 R-3's N branch — "keep the provider you have" — and it
-    /// has to stay literally that. It is the spelling every existing caller uses.
+    /// has to stay literally that. No App or Tools code calls this spelling (the driver and the
+    /// fixture both call the closure-taking one); only tests do.
     ///
     /// MUST-RED for: a no-arg overload that quietly swaps in a provider of its own (the recorded
     /// seam would stop being read), and for one that skips the re-take (reads stay at 1).

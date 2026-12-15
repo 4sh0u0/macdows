@@ -25,7 +25,7 @@ import Testing
 //     are what keep the type's implementation honest, since the type itself cannot.
 //
 //  3. The driver that sits above it (`App/SessionControl/ReconnectDriver.swift`) must NOT be
-//     linked into `window-smoke`. The fixture is the only reconnect driver that exists today and
+//     linked into `window-smoke`. The fixture is the only reconnect driver inside that binary and
 //     it drives reconnects on its own schedule; a second driver inside the same binary would race
 //     it. That is a build-graph claim -- it lives in `project.yml` and nowhere else -- so the
 //     third suite below reads `project.yml`.
@@ -411,13 +411,13 @@ struct ReconnectDriverLinkagePinTests {
 
     /// Pin ⑧, first half: the three-sided build-graph claim.
     ///
-    /// `Tools/window-smoke` is today's only reconnect driver -- it tears down and restarts a
-    /// session once per soak cycle, on its own schedule, and its `clean` / `leftoverWindows` /
-    /// `freezeCount` assertions are all written against exactly that sequence. A second driver
-    /// inside the same binary, reacting to the very `.disconnected` the fixture caused, would race
-    /// it and make those numbers mean something else. Keeping `SessionControl` out of that
-    /// target's sources is what makes the type not exist in the fixture binary at all: a LINK-time
-    /// guarantee, not a discipline about who calls what.
+    /// `Tools/window-smoke` is the only reconnect driver inside its own binary -- it tears down
+    /// and restarts a session once per soak cycle, on its own schedule, and its `clean` /
+    /// `leftoverWindows` / `freezeCount` assertions are all written against exactly that
+    /// sequence. A second driver inside the same binary, reacting to the very `.disconnected`
+    /// the fixture caused, would race it and make those numbers mean something else. Keeping
+    /// `SessionControl` out of that target's sources is what makes the type not exist in the
+    /// fixture binary at all: a LINK-time guarantee, not a discipline about who calls what.
     ///
     /// The other two sides are what make the guarantee meaningful rather than vacuous -- the app
     /// compiles the driver (so it can eventually be wired, lane D) and this test bundle compiles

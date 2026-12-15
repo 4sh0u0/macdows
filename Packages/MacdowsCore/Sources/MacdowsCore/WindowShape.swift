@@ -95,7 +95,7 @@ public enum WindowShape {
     ///
     /// 1. **CURRENT UNIT: mac pt** (ADR-0015 §1's vocabulary). This value reaches
     ///    `computeMask` from `RemoteWindowRegistry.computeMaskResult`
-    ///    (`RemoteWindowRegistry.swift:1086-1098`) as `macContentRect(...)`'s `NSSize` — an
+    ///    (in `RemoteWindowRegistry.swift`) as `macContentRect(...)`'s `NSSize` — an
     ///    AppKit size, therefore points, and specifically the output side of
     ///    `WindowGeometry.macRect`'s remote-px → mac-pt conversion. The `visibilityRects`
     ///    handed to that SAME call are **remote px**, straight off the wire (`WireRect`'s own
