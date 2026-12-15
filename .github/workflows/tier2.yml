@@ -242,7 +242,7 @@ jobs:
         # sentinel that hold under every interpreter. It needs no FreeRDP prefix, no submodule and
         # no network. Under another bash, the guard-message checks and the control case that need
         # bash 3.2 are printed as SKIP and counted in the verdict line.
-        # 55 cases; a count that drops means a case stopped running, so the verdict line is matched
+        # 112 cases; a count that drops means a case stopped running, so the verdict line is matched
         # on the case count and the system bash (the skip count and the PATH bash version are
         # wildcards): the pattern requires "(/bin/bash 3.2." on purpose, so an image whose system
         # bash is another version turns this step red as a reminder that the bash 3.2 half of the
@@ -258,9 +258,9 @@ jobs:
           ./Scripts/test-build-freerdp-trap.sh | tee "$SUITE_LOG"
           LAST_LINE="$(tail -n1 "$SUITE_LOG")"
           case "$LAST_LINE" in
-            "test-build-freerdp-trap: PASS 55 cases ("*" skipped), 0 failed (/bin/bash 3.2."*")") ;;
+            "test-build-freerdp-trap: PASS 112 cases ("*" skipped), 0 failed (/bin/bash 3.2."*")") ;;
             *)
-              echo "::error::build-freerdp trap suite: expected a final 'test-build-freerdp-trap: PASS 55 cases (N skipped), 0 failed (/bin/bash 3.2.x; PATH bash ...)' line; got '${LAST_LINE}' -- see the log above."
+              echo "::error::build-freerdp trap suite: expected a final 'test-build-freerdp-trap: PASS 112 cases (N skipped), 0 failed (/bin/bash 3.2.x; PATH bash ...)' line; got '${LAST_LINE}' -- see the log above."
               exit 1
               ;;
           esac

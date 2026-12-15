@@ -119,6 +119,13 @@ echo "== untouched by this lane =="
 pin 1 "$(code_only | grep -cE 'windowIdsBeforeExtraApps = Set\(' || true)" "pre-exec id set captured once"
 # Task book: not one byte of rasterScale. Holds "these lines changed", not "nothing near them
 # changed" -- the independent check is a diff against the merge base.
+# It covers every line of main.swift that contains that word, comment lines included and nothing
+# stripped, so adding or rewording a comment that mentions it turns this red too. After a
+# deliberate edit, get the new value by running this from the repo root and paste it below:
+#   grep 'rasterScale' Tools/window-smoke/main.swift | shasum -a 256 | cut -c1-16
+# Re-freeze in the same commit as that edit. Add a "RE-FROZEN by <change>: <why>" note here, as
+# the RE-FROZEN paragraphs in App/MacdowsAppTests/AppDelegateAutolaunchPinTests.swift do, and
+# reword the message text on the pin line below: it names the commit of the previous freeze.
 pin e1ef86b57fc2f275 "$(grep 'rasterScale' "$SRC" | shasum -a 256 | cut -c1-16)" "rasterScale lines byte-identical to d99aed8"
 # The retry does not relax the verdict: a still-short count after it is the same hard failure.
 pin 1 "$(code_only | grep -cE 'newContentIds\.count >= extraApps\.count,' || true)" "the hard multi-window gate still there"

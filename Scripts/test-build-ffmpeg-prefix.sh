@@ -91,5 +91,10 @@ make_prefix "$TMP/other-version" no avcodec avutil swresample swscale
 check "foreign version stamp rebuilds" 1 "no version stamp" "$TMP/other-version"
 
 echo "== build-ffmpeg prefix freshness: $pass passed, $fail failed"
+EXPECTED_CASES=6
+if [ $((pass + fail)) -ne "$EXPECTED_CASES" ]; then
+    echo "test-build-ffmpeg-prefix: ERROR $((pass + fail)) cases reported, expected $EXPECTED_CASES -- a check was removed, skipped or added"
+    exit 1
+fi
 TEST_COMPLETED=1
 [ "$fail" -eq 0 ]

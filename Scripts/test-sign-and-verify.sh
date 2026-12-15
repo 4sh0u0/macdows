@@ -1816,6 +1816,10 @@ closed_stderr_case() {
 }
 closed_stderr_case
 
+EXPECTED_CASES=412
+if [ $((pass + fail)) -ne "$EXPECTED_CASES" ]; then
+	bad "case tally: $((pass + fail)) cases reported, expected $EXPECTED_CASES -- a case was removed, produced no verdict, or was added"
+fi
 echo
 TEST_COMPLETED=1
 if [ "$fail" -eq 0 ]; then

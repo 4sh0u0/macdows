@@ -27,15 +27,16 @@ import Foundation
 /// otherwise `NSHomeDirectory()`.** The two candidate rules were the two that already existed,
 /// and this one wins on four counts:
 ///
-/// 1. **The shell side already reads both files through `$HOME`** — `Scripts/lib.sh:57`
+/// 1. **The shell side already reads both files through
+///    `$HOME`** — `crdp_assert_lab_boundary` in `Scripts/lib.sh`
 ///    (`${MACDOWS_LAB_BOUNDARY_FILE:-${HOME:-}/.config/macdows/lab-boundary.env}`),
-///    `Scripts/run-window-smoke.command:99` and `Scripts/probe.sh:30`. `lib.sh` is this
-///    project's semantic authority for the boundary rule and the launcher is how a real-host
-///    run is *supposed* to start, so `$HOME`-preferring is the rule that keeps the launcher's
-///    gate and the harness it launches pointed at one file. The opposite choice would have
-///    let the launcher validate a host out of one `host.env` while the binary it exec'd read
-///    a different one — the "the gate approved one host and the harness dialled another"
-///    shape, again.
+///    `HOST_ENV_FILE=` in `Scripts/run-window-smoke.command`, `HOST_ENV=` in
+///    `Scripts/probe.sh`. `lib.sh` is this project's semantic authority for the
+///    boundary rule and the launcher is how a real-host run is *supposed* to start,
+///    so `$HOME`-preferring is the rule that keeps the launcher's gate and the harness
+///    it launches pointed at one file. The opposite choice would have let the launcher
+///    validate a host out of one `host.env` while the binary it exec'd read a different
+///    one — the "the gate approved one host and the harness dialled another" shape, again.
 /// 2. **It is the rule `LabBoundary` already documented and pinned**, so reconciling toward it
 ///    changes no boundary verdict anywhere: the file the gate reads is the same file before
 ///    and after this change, in every environment. What moved is `host.env`, onto the rule

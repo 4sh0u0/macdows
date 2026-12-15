@@ -836,6 +836,24 @@ struct ReconnectDriverLogLineTests {
         #expect(printed == [1_000, 2_000, 4_000, 8_000])
         #expect(ReconnectDriver.milliseconds(ReconnectPolicy.maxDelay) == 16_000)
     }
+
+    /// The curve above is whole seconds, so it never exercises the sub-second half of
+    /// `milliseconds(_:)`, which is documented as truncating. Every expected value below is the
+    /// exact value rounded DOWN. Negative durations are not tested.
+    @Test("a sub-second remainder is truncated to whole milliseconds, never rounded")
+    func millisecondsAreTruncatedNotRounded() {
+        #expect(ReconnectDriver.milliseconds(.zero) == 0)
+        // 999 us is 0.999 ms: truncation gives 0 (rounding would give 1).
+        #expect(ReconnectDriver.milliseconds(.microseconds(999)) == 0)
+        // 1999 us is 1.999 ms: truncation gives 1 (rounding would give 2).
+        #expect(ReconnectDriver.milliseconds(.microseconds(1999)) == 1)
+        // 1_000_001 ns is 1.000001 ms: one whole millisecond and a sliver.
+        #expect(ReconnectDriver.milliseconds(.nanoseconds(1_000_001)) == 1)
+        // 1 s + 999_999 ns is 1000.999999 ms: the whole second keeps its 1000, the sliver adds 0.
+        #expect(ReconnectDriver.milliseconds(.seconds(1) + .nanoseconds(999_999)) == 1_000)
+        // 2 s + 250 ms is exactly 2250 ms.
+        #expect(ReconnectDriver.milliseconds(.seconds(2) + .milliseconds(250)) == 2_250)
+    }
 }
 
 // MARK: - ADR-0024 D-5 (R-a) / D-10 ⑥: step 0, the certificate rejection

@@ -1393,15 +1393,15 @@ else
 	fail "$CASE:$reasons"; note "trace: $(tr '\n' ';' < "$LABTEST_TRACE")"
 fi
 
-# 17b. The same happy path with host.env written in the `export` style, which Scripts/probe.sh:70
-#      says exists in the wild. The wrapper's children must not inherit the portal password just
-#      because the operator's host.env exports it: argv is world-readable through `ps` and an
-#      environment is world-readable through a crash dump, and the credential FILE (0600, removed
-#      on every path) is the one channel this design allows. WIN_USER and WIN_HOST go the same way
-#      -- neither child needs them, the client takes WDP_HOST and the recorder takes the host on
-#      its command line -- while the WDP_* values must still arrive and the credential file must
-#      still be written from values the WRAPPER still holds. PIN_RECORD=1 with no pin on file, so
-#      both children (the openssl recorder and the client) run in one case.
+# 17b. The same happy path with host.env written in the `export` style, which Scripts/probe.sh
+#      ("cannot help when host.env writes") says exists in the wild. The wrapper's children must not
+#      inherit the portal password just because the operator's host.env exports it: argv is
+#      world-readable through `ps` and an environment is world-readable through a crash dump, and the
+#      credential FILE (0600, removed on every path) is the one channel this design allows. WIN_USER
+#      and WIN_HOST go the same way -- neither child needs them, the client takes WDP_HOST and the
+#      recorder takes the host on its command line -- while the WDP_* values must still arrive and
+#      the credential file must still be written from values the WRAPPER still holds. PIN_RECORD=1
+#      with no pin on file, so both children (the openssl recorder and the client) run in one case.
 begin '17b host.env in the export style keeps its values out of the children'
 cp "$HOSTENV_FILE" "$HOSTENV_FILE.away" || exit 1
 cat > "$HOSTENV_FILE" <<'HOSTENVEXPORT' || exit 1

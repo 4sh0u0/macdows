@@ -175,13 +175,13 @@ S3_LOOP="$(fold_pos 'probe_main_loop(context->instance')"
 [ "$S3_FOPEN" -lt "$S3_START" ] || S3_OK=1
 [ "$S3_START" -lt "$S3_LOOP" ] || S3_OK=1
 
-# (R-6 lane G fold, gate r1 B-2): cross-leg state is never copied by value. rail-probe.c:109 says
-# so in a comment, and the mutations gate r1 filed as (vii)/(x)/(xi)/(xii)/(xiv) all pass every
-# check above while breaking that promise, so it gets its own shapes here: probeRun has exactly
-# one by-value home and exactly one pointer to it (legshape:b); the run-wide mutex and clock are
-# each initialised exactly once, before leg 1's --out fopen (legshape:c1/c2); every leg re-points
-# g_probe at ITS OWN context, in one folded string (legshape:d); and leg 2 only ever starts when
-# leg 1's own timer ended it cleanly (legshape:e).
+# (R-6 lane G fold, gate r1 B-2): cross-leg state is never copied by value. rail-probe.c
+# ("Never copied by value") says so in a comment, and the mutations gate r1 filed as
+# (vii)/(x)/(xi)/(xii)/(xiv) all pass every check above while breaking that promise, so it gets its
+# own shapes here: probeRun has exactly one by-value home and exactly one pointer to it
+# (legshape:b); the run-wide mutex and clock are each initialised exactly once, before leg 1's --out
+# fopen (legshape:c1/c2); every leg re-points g_probe at ITS OWN context, in one folded string
+# (legshape:d); and leg 2 only ever starts when leg 1's own timer ended it cleanly (legshape:e).
 BYVAL="$(grep -cE '(^|[^A-Za-z0-9_])probeRun[[:space:]]+[A-Za-z_]' "$SRC" || true)"
 PRUN_ASSIGN="$(grep -cF -- 'p->run = ' "$SRC" || true)"
 PRUN_TARGET="$(grep -cF -- 'p->run = &run;' "$SRC" || true)"
