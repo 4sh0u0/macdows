@@ -751,15 +751,15 @@ struct WindowGeometryTests {
 
     /// THE anchor-invariant test M1's acceptance asks for by name.
     ///
-    /// `WindowGeometry.swift:61-74` has always argued that the Y flip must anchor on the
-    /// PRIMARY display's height and never on the bounding height of the whole virtual desktop.
-    /// Until this milestone that argument was cheap to honour because no caller had a union
-    /// height available to get it wrong with. A `DisplayTopology` changes that:
-    /// `unionBoundsInPoints.height` is now one property access away, reads perfectly
+    /// The `Pure-function conversion` doc comment in `WindowGeometry.swift` has always argued that
+    /// the Y flip must anchor on the PRIMARY display's height and never on the bounding height of
+    /// the whole virtual desktop. Until this milestone that argument was cheap to honour because
+    /// no caller had a union height available to get it wrong with. A `DisplayTopology` changes
+    /// that: `unionBoundsInPoints.height` is now one property access away, reads perfectly
     /// plausibly, and -- this is the dangerous part -- would produce IDENTICAL results on the
     /// single-display layout that is the only thing anybody can test against on real hardware
-    /// (`docs/plans/phase3.md:219`). So the fixture here is deliberately one where the two
-    /// numbers differ by a factor of two, and the assertions pin down both the right answer
+    /// (`docs/plans/phase3.md:219`). So the fixture here is deliberately one where the two numbers
+    /// differ by a factor of two, and the assertions pin down both the right answer
     /// and the wrong one.
     ///
     /// The structural half of the defence lives in the production types rather than here:
@@ -798,7 +798,7 @@ struct WindowGeometryTests {
         // The other end of the same invariant: the primary monitor's own bottom edge is mac
         // y = 0 in both coordinate systems. Anchoring on anything but the primary's height
         // moves the primary itself away from the shared origin, which is exactly the failure
-        // `WindowGeometry.swift:66-70` describes.
+        // the `Pure-function conversion` doc comment in `WindowGeometry.swift` describes.
         let flushWithPrimaryBottom = WindowsRect(x: 0, y: 880, width: 400, height: 200)
         #expect(WindowGeometry.macRect(from: flushWithPrimaryBottom, in: topology).y == 0)
 

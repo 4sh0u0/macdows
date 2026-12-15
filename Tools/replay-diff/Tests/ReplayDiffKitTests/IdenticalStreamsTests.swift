@@ -67,8 +67,8 @@ struct IdenticalStreamsTests {
 }
 
 /// Locates the frozen phase05 captures relative to this source file, the same way
-/// `MacdowsCoreTests/ReplayTests.swift:23-35` does, so the suite works from a fresh
-/// checkout with no environment setup.
+/// `MacdowsCoreTests/ReplayTests.swift` (`defaultFrozenSamplesDir`) does, so the suite
+/// works from a fresh checkout with no environment setup.
 enum PhaseSamples {
     static let names = ["s1-baseline", "s2-nohidef", "s3-multiapp", "s4-badpath", "s5a", "s5b"]
 

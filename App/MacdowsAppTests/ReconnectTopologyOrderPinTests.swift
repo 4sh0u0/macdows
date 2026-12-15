@@ -342,8 +342,8 @@ struct ReconnectTopologyOrderPinTests {
     }
 
     /// The product function is where the App's connect-path algorithm now also lives, so the two
-    /// must not drift apart silently. `AppDelegate.connect()` is lane D's file and is deliberately
-    /// untouched by this lane; what is pinned here is that its three assignments are still spelled
+    /// must not drift apart silently. `AppDelegate.beginSession` is lane D's file and is deliberately
+    /// untouched by this lane; what is pinned here is that its assignments are still spelled
     /// the way `ReconnectTopologyRefresh` spells them, so that a future edit to either side has to
     /// look at both.
     ///

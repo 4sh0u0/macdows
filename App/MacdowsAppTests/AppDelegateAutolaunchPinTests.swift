@@ -478,6 +478,16 @@ struct AppDelegateAutolaunchPinTests {
     /// `beginSession`, `tearDownSession`, `endSessionTapped` and `applicationWillTerminate` are
     /// unchanged; no `@objc` was added. It now folds to 56604 characters, +660.
     ///
+    /// RE-FROZEN by lane -lra (comment pointers, no behaviour change): two comments inside
+    /// `beginSession` that pointed at `CRSession.h` by line number now point at the symbol
+    /// `CRSession.desktopWidth` instead. One is in the desktop-size block, where it says why 0x0 must
+    /// never be sent (`CRSession.h:285-286` became `CRSession.desktopWidth`); the other is in the
+    /// comment above the registry's frozen snapshot (`CRSession.h:284-286` became
+    /// `CRSession.desktopWidth`). Only those two comment lines changed, three characters longer each;
+    /// no code token moved. `connectTapped`, `drainTick`, `applyShell`, `tearDownSession`,
+    /// `endSessionTapped` and `applicationWillTerminate` are unchanged; no `@objc` was added. It now
+    /// folds to 56610 characters, +6.
+    ///
     /// The "net folded edit" above is the folded-length delta for each re-freeze, which is what the
     /// length chain below already checks; it is not a token-by-token added/removed count -- those
     /// depend on the diff algorithm and separator convention used to produce them, so this pin does
@@ -493,9 +503,9 @@ struct AppDelegateAutolaunchPinTests {
     /// expected to re-freeze this constant in the same commit that makes the edit, and the length
     /// below is here so that such a re-freeze can be sanity-checked (a length that MOVED by the size
     /// of the edit is a re-freeze; a length that moved by 22638 is a needle that stopped matching).
-    private static let foldedTailLength = 56604
+    private static let foldedTailLength = 56610
     private static let foldedTailSHA256 =
-        "92f0ad729fa517d20d7aed61e63c4385529f01bb86fe94414bfd828cb443a384"
+        "6c1089ec85a80ef50b27db4ff28f11b56923b82307707f23ff195ddaf7a0f076"
 
     @Test("connectTapped to end-of-file is byte-identical to its last deliberate freeze")
     func theRestOfTheFileIsUnchanged() throws {

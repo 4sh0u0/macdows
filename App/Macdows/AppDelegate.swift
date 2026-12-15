@@ -526,7 +526,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		//
 		// nil means "no usable display" (headless, every display asleep, a mode switch in
 		// flight). In that state we set NOTHING and let the connection proceed: adr/0015 §5.A.6
-		// is explicit that 0x0 must never be sent, because CRSession.h:285-286 records that 0/0
+		// is explicit that 0x0 must never be sent, because CRSession.desktopWidth records that 0/0
 		// is exactly what makes FreeRDP fall back to the 1024x768 desktop this line exists to
 		// prevent. UInt32(clamping:) cannot actually clamp -- DisplayTopology guarantees
 		// 0 < value <= maxExtentInRemotePixels (65535) -- and is written that way so that if that
@@ -592,7 +592,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		// the server was sized for. Handing over `displayTopology` itself would leave the
 		// invariant resting on these two statements running in the same main-actor turn, and
 		// would additionally let the registry's own re-take on a generation rollover pick up a
-		// layout the (never re-sent, CRSession.h:284-286) desktop size no longer matches -- which
+		// layout the (never re-sent, CRSession.desktopWidth) desktop size no longer matches -- which
 		// is exactly the divergence §5.A.4 forbids. Without any provider the registry cannot learn
 		// about screens at all (its NSScreen read was removed in M1) and would decline to position
 		// any window, warning once -- loud, but still broken.
