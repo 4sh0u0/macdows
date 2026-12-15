@@ -567,8 +567,8 @@ final class RemoteWindowRegistry {
         self.topologyProvider = topologyProvider
         self.macKeyboardType = Self.detectKeyboardType()
         // ADR-0015 §5.A: the session's snapshot is taken at CONNECT. This initializer is that
-        // moment for a registry built per connection (`App/Macdows/AppDelegate.swift:283`,
-        // `Tools/window-smoke/main.swift:974`, both immediately before `CRSession.start()`). The
+        // moment for a registry built per connection (`App/Macdows/AppDelegate.swift`,
+        // `Tools/window-smoke/main.swift`, both before `CRSession.start()`). The
         // only other freeze is `prepareForReconnect()`, the connect moment for a registry that a
         // caller REUSES across connections; see `refreshSessionTopology(reason:)`.
         refreshSessionTopology(reason: "connect")
@@ -611,8 +611,8 @@ final class RemoteWindowRegistry {
     /// lookup cannot satisfy even in principle. See `sessionTopology`.
     ///
     /// Optional with a `nil` default for one reason only: the two construction sites belong to
-    /// other lanes and migrate in their own waves (`AppDelegate.swift:283`, landed in wave 2;
-    /// `Tools/window-smoke/main.swift:974`, wave 3), and this file must not reach into theirs.
+    /// other lanes and migrate in their own waves (`AppDelegate.swift`, landed in wave 2;
+    /// `Tools/window-smoke/main.swift`, wave 3), and this file must not reach into theirs.
     /// `nil` therefore behaves exactly like "no usable display": every consumer skips and warns
     /// once, none of them invents a substitute (ADR §5.A.6). It is a wiring defect rather than a
     /// supported mode, and `sessionTopologyOrWarn()` says so by name in the log.
@@ -637,7 +637,7 @@ final class RemoteWindowRegistry {
     /// Why freezing is a deliberate behavior change and not an optimisation: the anchor used to
     /// be re-derived from `NSScreen.screens.first` at every call, while the desktop size the
     /// server clamps windows against is read exactly once on the connect path and never
-    /// resynced (`CRSession.h:284-286`). A display change mid-session therefore moved the anchor
+    /// resynced (`CRSession.h`, the desktop-size property docs). A display change mid-session therefore moved the anchor
     /// immediately and left the server's desktop untouched — coordinates flipped against the new
     /// primary height, clamped against the old desktop, silently misplaced. Freezing degrades
     /// that into "this session keeps using the layout it negotiated until the next reconnect",
@@ -651,9 +651,9 @@ final class RemoteWindowRegistry {
     /// degrade into; `handleWindowOrder`'s guard records what that costs for the session.
     ///
     /// The App hands over `StaticDisplayTopologyProvider(displayTopology.sessionSnapshot)`
-    /// (`AppDelegate.swift:283`) rather than the live provider, so in the App this value is the
-    /// literal same `DisplayTopology` the session's desktop size was derived from at
-    /// `AppDelegate.swift:263` — §5.A.4 holds exactly, not by same-turn reasoning.
+    /// (`AppDelegate.swift`) rather than the live provider, so in the App this value is the
+    /// literal same `DisplayTopology` the session's desktop size was derived from in
+    /// `AppDelegate.swift` — §5.A.4 holds exactly, not by same-turn reasoning.
     private var sessionTopology: DisplayTopology?
 
     /// How many times this registry has frozen a topology snapshot: 1 after `init`, plus one per
@@ -667,29 +667,29 @@ final class RemoteWindowRegistry {
     /// pinned it. D7's bundle (MacdowsAppTests, 2026-09-02) has since landed, but this counter
     /// keeps its job: the re-take needs a live `CRSession` mid-reconnect, which no unit test
     /// stages — the counter, not a test, is still the assertion surface.
-    /// This is the assertion surface instead, and the assertion is exact: after an
-    /// N-cycle `WINDOW_SMOKE_CYCLES` soak (one `prepareForReconnect()` per finished cycle,
-    /// `Tools/window-smoke/main.swift:1667`), **`sessionTopologyFreezeCount == N + 1`**. A value
+    /// The assertion is exact: after an
+    /// N-cycle `WINDOW_SMOKE_CYCLES` soak (one `prepareForReconnect` call per finished cycle,
+    /// `Tools/window-smoke/main.swift`), **`sessionTopologyFreezeCount == N + 1`**. A value
     /// of 1 means the re-take never fired, which is exactly the defect r1 caught. Handed to L9 in
     /// `task-L7-report.md` as a wave-3 harness item; the registry cannot print it itself, and a
-    /// `Logger` line would not do — `Scripts/run-window-smoke.command:191` tees stdout/stderr,
+    /// `Logger` line would not do — `Scripts/run-window-smoke.command` appends stdout/stderr to the log file,
     /// while `os_log` goes to the unified log and never reaches that file.
     private(set) var sessionTopologyFreezeCount = 0
 
     /// Re-freezes `sessionTopology` from the provider. Called from exactly two places, and both
     /// of them are a connect moment for this registry:
     ///
-    ///  * `init` — for a caller that builds a registry per connection (`AppDelegate.swift:283`).
-    ///  * `prepareForReconnect()` — for a caller that REUSES one registry across connections.
+    ///  * `init` — for a caller that builds a registry per connection (`AppDelegate.swift`).
+    ///  * `prepareForReconnect(refreezingTopologyWith:)` — for a caller that REUSES one registry across connections.
     ///    That is not hypothetical, and r1 review corrected this comment on the point:
-    ///    `CRSession.h:357-364` states the `shutdownAndWait()` → `start()` pairing *is*
+    ///    `CRSession.h` states the `shutdownAndWait()` → `start()` pairing *is*
     ///    adr/0005 §4's reconnect on a surviving `CRSession`, and `window-smoke`'s
-    ///    `WINDOW_SMOKE_CYCLES` soak performs exactly it — one session (`main.swift:953`), one
-    ///    registry (`:974`), `shutdownAndWait()` at `:1660`, `prepareForReconnect()` at `:1667`,
-    ///    `start()` at `:1719`, every cycle. (The pre-fix version of this file placed the re-take
+    ///    `WINDOW_SMOKE_CYCLES` soak performs exactly it — one session (`main.swift`), one
+    ///    registry, `shutdownAndWait()`, `prepareForReconnect(refreezingTopologyWith:)`,
+    ///    `start()`, every cycle. (The pre-fix version of this file placed the re-take
     ///    on `handle(_:)`'s generation rollover, where `prepareForReconnect()`'s
     ///    `currentGeneration = nil` suppressed it forever: ADR §5's re-take never happened for
-    ///    the only in-place reconnect the tree performs. The earlier claim that "nothing does
+    ///    the soak's in-place reconnect. The earlier claim that "nothing does
     ///    this yet" came from grepping for `stop`; the method is `shutdownAndWait`.)
     ///
     /// Deliberately NOT called from the screen-parameter observer: ADR §5.A.3 forbids replacing a
@@ -701,7 +701,7 @@ final class RemoteWindowRegistry {
     /// re-send a desktop size: that is renegotiation, which M1's MUST-NOT list assigns to W4. So
     /// a reconnect preserves §5.A.4's same-source invariant only if the caller re-derives the
     /// desktop size in the same turn (for L9: `freezeSessionSnapshot()` and re-assigning
-    /// `CRSession.desktopWidth/Height` before `main.swift:1719`'s `start()`). Rather than leave
+    /// `CRSession.desktopWidth/Height` before `main.swift`'s `start()`). Rather than leave
     /// that as a comment the next implementer may not read, the check below **observes** it: if a
     /// desktop size was negotiated and the freshly frozen topology no longer derives that same
     /// size, it says so — once per process, on the same one-shot discipline as every other
@@ -829,21 +829,21 @@ final class RemoteWindowRegistry {
             // `refreshSessionTopology(reason:)`). Two reasons, and the second is the load-bearing
             // one:
             //
-            //  1. It would be dead anyway. The one in-place reconnect in the tree
-            //     (`window-smoke`'s cycles soak) calls `prepareForReconnect()`, which sets
-            //     `currentGeneration = nil` -- so a "was there a previous generation" test can
-            //     never be true there, and the app builds a fresh registry per connect. r1 review
+            //  1. It would be dead anyway. Both in-place reconnects outside the tests (`window-smoke`'s
+            //     cycles soak, `ReconnectDriver.swift`) go through `prepareForReconnect(refreezingTopologyWith:)`,
+            //     which sets `currentGeneration = nil` -- so a "was there a previous generation" test can
+            //     never be true there, and a session begun in `AppDelegate.swift` starts with a fresh registry. r1 review
             //     found exactly this: the branch that used to live here never executed.
             //  2. Even if it did execute, it would be wrong, and destructively so. This branch
             //     fires on the session's FIRST event, which arrives a whole RDP connect
             //     round-trip after the registry was built. The desktop size the server clamps
             //     against was derived from the screens as they were BEFORE that round-trip and is
-            //     never resynced (`CRSession.h:284-286`). Re-reading here would swap in whatever
+            //     never resynced (`CRSession.h`, the desktop-size property docs). Re-reading here would swap in whatever
             //     the layout looks like seconds later while the negotiated desktop stayed behind
             //     -- §5.A.4's divergence, reached by way of the clause meant to prevent it. And
             //     the invariant it would break currently holds EXACTLY, not approximately:
-            //     `AppDelegate.swift:263` derives the desktop size and freezes the snapshot in
-            //     one `NSScreen` read, then `:283` hands the registry
+            //     `AppDelegate.swift` derives the desktop size and freezes the snapshot in
+            //     one `NSScreen` read, then hands the registry
             //     `StaticDisplayTopologyProvider(displayTopology.sessionSnapshot)` -- literally
             //     the same value, not merely a same-turn re-read (r1 review §4). A re-take here
             //     could only degrade that.
@@ -1589,7 +1589,7 @@ final class RemoteWindowRegistry {
         // sentence true again — and would position windows against a desktop that was never
         // negotiated: with no topology at connect, L6 correctly sets no `desktopWidth/Height` at
         // all (§5.A.6 forbids 0x0), so the server is running FreeRDP's 1024x768 default
-        // (`CRSession.h:285-292`). A freshly acquired anchor would be same-read with nothing, and
+        // (`CRSession.h`, the desktop-size property docs). A freshly acquired anchor would be same-read with nothing, and
         // the result is the invisible-wall shape that section records. Waiting for a reconnect --
         // where the anchor and the desktop size are re-derived together -- is the safer side.
         //
@@ -1692,7 +1692,7 @@ final class RemoteWindowRegistry {
     /// THIS CALL IS THE MASK PIPELINE'S UNIT BOUNDARY — ADR-0015 §7 (c), and specifically that
     /// section's "(c) 的位置更正" note (its relocation of item (c)): the boundary is here, at
     /// this single call, and NOT at
-    /// `RemoteWindow.swift:925`, which merely consumes an already-computed `LayerRect`. Read the
+    /// `RemoteWindow.swift`, which merely consumes an already-computed `LayerRect`. Read the
     /// argument list as two columns (§1's vocabulary):
     ///   * **remote px** — `visibilityRects` (wire `RECTANGLE_16` off `crdpq_window_order_t`),
     ///     `windowOffset` (RAIL `offsetX`/`offsetY`), `visibleOffset` (RAIL
@@ -1711,7 +1711,7 @@ final class RemoteWindowRegistry {
     ///
     /// The named crossing is NOT `WindowGeometry.macRect`, and that is a standing ban rather
     /// than a stylistic choice: adr/0010 §2 forbids reusing it in this pipeline
-    /// (`WindowShape.swift:29-34`) and ADR-0015 §7 restates and strengthens the ban, because
+    /// (`WindowShape.swift`) and ADR-0015 §7 restates and strengthens the ban, because
     /// the mask lives in LAYER-local space — bottom-left origin, flipped against the content
     /// height — a third coordinate space with nothing in common with the screen-space flip
     /// anchored on the primary display's height. "Route it through a named conversion" must not
@@ -2892,7 +2892,7 @@ final class RemoteWindowRegistry {
     ///
     /// W3 ITEM, named rather than left implicit (r1 review M4): this project's discipline for
     /// dropped wire traffic is a counter, not only a log (`CRSession.staleEventsDiscardedCount`,
-    /// `clicksDroppedIconGone`, `crdpq.h:260-275`'s per-cause `iconSkipped` split). These four
+    /// `clicksDroppedIconGone`, `crdpq.h`'s per-cause `iconSkipped` split). These four
     /// skips have none, which M1 can carry only because of the proof above, and adding one now
     /// would be new surface this lane's MUST-NOT discourages. W3 is what makes the topology state
     /// genuinely varied, so W3 is where a per-cause skip counter belongs.
@@ -3699,7 +3699,7 @@ final class RemoteWindowRegistry {
     }
 
     /// Explicit between-connections reset, for callers that drive reconnects themselves
-    /// (window-smoke's WINDOW_SMOKE_CYCLES soak). Necessary because a `shutdownAndWait`
+    /// and keep the provider -- today only tests call this spelling. Necessary because a `shutdownAndWait`
     /// leaves NOTHING for a drain to deliver -- its own step-4 loop consumes the
     /// `.disconnected` event and its final step bumps the generation, after which
     /// `drainEventsWithHandler` discards every remaining (now stale-generation) event --
@@ -3707,8 +3707,8 @@ final class RemoteWindowRegistry {
     /// can ever fire from a post-shutdown drain (2026-08-22 review BLOCKER: the soak's
     /// "forced drain" delivered zero events and the previous cycle's windows survived
     /// into the next). This is about the no-arg spelling specifically: the real app never
-    /// calls it. It drives the other overload, `prepareForReconnect(refreezingTopologyWith:)`,
-    /// from `ReconnectDriver.swift:308-310` on every live reconnect -- a different teardown
+    /// calls it, and instead drives the other overload, `prepareForReconnect(refreezingTopologyWith:)`,
+    /// from `ReconnectDriver.swift` on every live reconnect -- a different teardown
     /// timing from `closeWindowsForSessionEnd()` (adr/0020 §2 lane R), which runs when a
     /// session ends with no next connection to prepare for.
     ///
@@ -3717,7 +3717,7 @@ final class RemoteWindowRegistry {
     /// than on a generation transition for the reason this method's own existence documents: a
     /// post-`shutdownAndWait` drain delivers nothing, so the generation change is never observed
     /// on this side at all. Called after `shutdownAndWait()` and before the next `start()`
-    /// (`Tools/window-smoke/main.swift:1660` → `:1667` → `:1719`), which is exactly the
+    /// (`Tools/window-smoke/main.swift` runs the same sequence through the other overload), which is exactly the
     /// pre-connect moment `init` occupies for a per-connection registry.
     ///
     /// adr/0019 §2 lane C: this spelling is the no-refresh branch of

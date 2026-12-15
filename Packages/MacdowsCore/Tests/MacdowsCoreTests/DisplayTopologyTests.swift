@@ -653,6 +653,91 @@ struct DisplayTopologyTests {
         #expect(!uniform.description.contains("MIXED-SCALE"))
     }
 
+    // MARK: - The connected-desktop-size staleness verdict
+
+    // `DisplayTopology.connectedDesktopSizeIsStale(session:current:)`: the four combinations of
+    // present / absent arguments, then the comparison itself. Every case below is in the
+    // `DisplayTopology` suite.
+
+    @Test("no session size and no layout is not stale")
+    func staleVerdictWithNeitherArgumentIsFalse() {
+        #expect(!DisplayTopology.connectedDesktopSizeIsStale(session: nil, current: nil))
+    }
+
+    @Test("a session size with an empty layout is not stale")
+    func staleVerdictWithOnlyASessionIsFalse() {
+        let session = DesktopSizeInRemotePixels(width: 2560, height: 1440)
+        #expect(!DisplayTopology.connectedDesktopSizeIsStale(session: session, current: nil))
+    }
+
+    @Test("a layout with no session size is not stale")
+    func staleVerdictWithOnlyALayoutIsFalse() throws {
+        let topology = try #require(DisplayTopology.single(widthInPoints: 2560, heightInPoints: 1440))
+        #expect(!DisplayTopology.connectedDesktopSizeIsStale(session: nil, current: topology))
+    }
+
+    @Test("a layout whose desktop size equals the session size is not stale")
+    func staleVerdictWithEqualSizesIsFalse() throws {
+        let topology = try #require(DisplayTopology.single(widthInPoints: 2560, heightInPoints: 1440))
+        let session = DesktopSizeInRemotePixels(width: 2560, height: 1440)
+        #expect(topology.desktopSizeInRemotePixels == session)
+        #expect(!DisplayTopology.connectedDesktopSizeIsStale(session: session, current: topology))
+    }
+
+    @Test("a width that differs by one remote pixel is stale")
+    func staleVerdictWithDifferentWidthIsTrue() throws {
+        let topology = try #require(DisplayTopology.single(widthInPoints: 2560, heightInPoints: 1440))
+        let session = DesktopSizeInRemotePixels(width: 2561, height: 1440)
+        #expect(DisplayTopology.connectedDesktopSizeIsStale(session: session, current: topology))
+    }
+
+    @Test("a height that differs by one remote pixel is stale")
+    func staleVerdictWithDifferentHeightIsTrue() throws {
+        let topology = try #require(DisplayTopology.single(widthInPoints: 2560, heightInPoints: 1440))
+        let session = DesktopSizeInRemotePixels(width: 2560, height: 1441)
+        #expect(DisplayTopology.connectedDesktopSizeIsStale(session: session, current: topology))
+    }
+
+    @Test("a layout one remote pixel wider than the session size is stale")
+    func staleVerdictWithWiderLayoutIsTrue() throws {
+        let topology = try #require(DisplayTopology.single(widthInPoints: 2560, heightInPoints: 1440))
+        let session = DesktopSizeInRemotePixels(width: 2559, height: 1440)
+        #expect(DisplayTopology.connectedDesktopSizeIsStale(session: session, current: topology))
+    }
+
+    @Test("a layout one remote pixel taller than the session size is stale")
+    func staleVerdictWithTallerLayoutIsTrue() throws {
+        let topology = try #require(DisplayTopology.single(widthInPoints: 2560, heightInPoints: 1440))
+        let session = DesktopSizeInRemotePixels(width: 2560, height: 1439)
+        #expect(DisplayTopology.connectedDesktopSizeIsStale(session: session, current: topology))
+    }
+
+    /// The comparison is against the clamped size, not the raw extent: 40000 pt at 2x is 80000
+    /// remote pixels, which `desktopSizeInRemotePixels` clamps to 65535, so a session that was
+    /// given 65535 is not stale and one given 65534 is.
+    @Test("the staleness comparison uses the clamped desktop size")
+    func staleVerdictComparesTheClampedSize() throws {
+        let topology = try #require(DisplayTopology.single(
+            widthInPoints: 40000, heightInPoints: 1000, scale: .fullyScaled2x
+        ))
+        let atCeiling = DesktopSizeInRemotePixels(
+            width: DesktopSizeInRemotePixels.maxExtentInRemotePixels, height: 2000
+        )
+        let belowCeiling = DesktopSizeInRemotePixels(width: 65534, height: 2000)
+        #expect(topology.desktopSizeInRemotePixels == atCeiling)
+        #expect(!DisplayTopology.connectedDesktopSizeIsStale(session: atCeiling, current: topology))
+        #expect(DisplayTopology.connectedDesktopSizeIsStale(session: belowCeiling, current: topology))
+    }
+
+    /// A topology never yields a 0 x 0 desktop (see `desktopSizeInRemotePixels`), so a 0 x 0
+    /// session size is a value the layout can never equal.
+    @Test("a 0 x 0 session size is stale against any layout")
+    func staleVerdictWithZeroSessionIsTrue() throws {
+        let topology = try #require(DisplayTopology.single(widthInPoints: 2560, heightInPoints: 1440))
+        let session = DesktopSizeInRemotePixels(width: 0, height: 0)
+        #expect(DisplayTopology.connectedDesktopSizeIsStale(session: session, current: topology))
+    }
+
     // MARK: - The provider seam
 
     @MainActor

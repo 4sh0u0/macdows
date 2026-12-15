@@ -515,6 +515,29 @@ public struct DisplayTopology: Equatable, Sendable {
         return DesktopSizeInRemotePixels(width: extent(bounds.maxX), height: extent(bounds.maxY))
     }
 
+    /// Whether the desktop size a session was given at connect time (`session`) no longer equals
+    /// the desktop size the layout read after a screen-parameters change (`current`) would ask
+    /// for -- the verdict behind the `connectedDesktopSizeIsStale` field of the App's
+    /// `ScreenParametersChange` event (ADR §5.A.2).
+    ///
+    /// `true` only when both arguments are present and `current.desktopSizeInRemotePixels` is
+    /// not equal to `session`. `false` when `session` is `nil` (no session has been started
+    /// since launch, the layout was unusable at connect time, or the session has ended) and
+    /// `false` when `current` is `nil` (the new layout is empty): an unusable layout makes the
+    /// negotiated size unjudgeable rather than wrong, and that state is reported separately
+    /// instead of being folded in here.
+    ///
+    /// The comparison is against `current.desktopSizeInRemotePixels` as that property returns
+    /// it, so the rounding up and the clamp to `DesktopSizeInRemotePixels.maxExtentInRemotePixels`
+    /// are already applied; the two values are compared whole, width and height together.
+    public static func connectedDesktopSizeIsStale(
+        session: DesktopSizeInRemotePixels?,
+        current: DisplayTopology?
+    ) -> Bool {
+        guard let session, let current else { return false }
+        return current.desktopSizeInRemotePixels != session
+    }
+
     /// The frame of the display at `index` in Windows screen space (remote pixels), derived --
     /// never stored -- by running that display's own mac-space frame through `WindowGeometry`
     /// with this topology's single anchor, i.e. at `rasterScale`, per ADR §2 rule 2.
