@@ -89,7 +89,7 @@ cleanup_on_exit() {
 	local status=$?
 	if [ "$status" -eq 0 ] && [ "$TEST_COMPLETED" -ne 1 ]; then
 		status=1
-		echo "test-rail-probe-plan: ERROR exiting with status 0 before the suite completed; failing closed"
+		echo "test-rail-probe-plan: ERROR read exit status 0 before the suite completed (an unbound variable under bash 3.2, or a signal); exiting 1, except after a signal, where the shell still ends with the signal's status"
 	fi
 	rm -rf "$TEST_DIR"
 	exit "$status"

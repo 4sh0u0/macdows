@@ -164,7 +164,7 @@ cleanup_on_exit() {
 	set +e
 	if [ "$status" -eq 0 ] && [ "$PACKAGE_APP_COMPLETED" -ne 1 ]; then
 		status=1
-		printf '[%s] ERROR: exiting with status 0 before the script completed; failing closed\n' "$PKG_NAME" >&2
+		printf "[%s] ERROR: read exit status 0 before the script completed (an unbound variable under bash 3.2, or a signal this script does not trap); exiting 1, except after such a signal, where the shell still ends with the signal's status\n" "$PKG_NAME" >&2
 	fi
 	# A ditto still running would go on writing into the temporary directory after it is removed
 	# (and recreate it), so it is stopped and waited for first.

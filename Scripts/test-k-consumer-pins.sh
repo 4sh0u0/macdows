@@ -48,18 +48,20 @@
 #   not know about heredocs. Both are one-directional -- they can only LOWER a count, never raise
 #   one -- and every allow-listed count below was read off the real files and is asserted exactly.
 #
-# WHAT THE ALLOW-LIST IS. Every entry is a carry point from the map's §1.1 tables, with its
-# purpose stated in one line. The list is closed: anything else is red. Entries are also checked
-# to still exist and still mention the fields, so a file that is renamed or emptied cannot leave
-# this suite iterating nothing and reporting green -- the vacuous-pin failure mode, which reads as
-# coverage and is not.
+# WHAT THE ALLOW-LIST IS. Every entry is a carry point from the map's §1.1 tables, with its purpose
+# stated in one line. The list is closed: anything else is red. Entries are also checked to still
+# exist and still mention the fields, so a file that is renamed or emptied cannot leave this suite
+# iterating nothing and reporting green -- the vacuous-pin failure mode, which reads as coverage and
+# is not. The run also counts its pins against EXPECTED_PINS, so a whole section that stops running
+# is red too.
 #
 # WHAT THIS SUITE IS NOT. It is not an argument that K should stay unwired, and it does not
-# reproduce the map's wiring blueprint. It holds two facts steady while that decision is open:
-# (i) nothing on the PRODUCT path reads these four, and (ii) every LAB file that so much as names
-# them is registered here with its purpose. If a later lane wires K, this suite is SUPPOSED to go
-# red, and the lane declares the new consumer by adding it here with its purpose and its count --
-# the same "declare it deliberately" discipline the H2' lane used for the seven left-border pins.
+# reproduce the map's wiring blueprint. It holds two facts steady while that decision is open: (i)
+# nothing on the PRODUCT path reads these four, and (ii) every LAB file that so much as names them
+# is registered here with its purpose. If a later lane wires K, this suite is SUPPOSED to go red,
+# and the lane declares the new consumer by adding it here with its purpose and its count (and
+# raises EXPECTED_PINS by two) -- the same "declare it deliberately" discipline the H2' lane used
+# for the seven left-border pins.
 #
 # Usage: test-k-consumer-pins.sh [repo root]   (default: this script's parent; pass an older
 # checkout to confirm the pins behave there.)
@@ -67,6 +69,11 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${1:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 FAILURES=0
+# Every pin() call below is counted; the total must equal EXPECTED_PINS, so a deleted pin or an
+# allow-list loop that never ran is red rather than silently green. Each allow-list entry is two
+# pins, so registering or removing an entry moves EXPECTED_PINS by two; bump it with the pin.
+PINS=0
+EXPECTED_PINS=38
 
 NAMES="clientOffsetX clientOffsetY windowClientDeltaX windowClientDeltaY"
 NAME_RE='clientOffsetX|clientOffsetY|windowClientDeltaX|windowClientDeltaY'
@@ -77,6 +84,7 @@ if [ ! -d "$ROOT/App" ] || [ ! -d "$ROOT/Packages" ] || [ ! -d "$ROOT/Packages/M
 fi
 
 pin() { # pin <expected> <actual> <name> [what to do about it -- printed only on failure]
+	PINS=$((PINS + 1))
 	if [ "$1" = "$2" ]; then
 		printf 'PASS  %-56s %s\n' "$3" "expected=$1 got=$2"
 	else
@@ -273,6 +281,11 @@ pin 0 "$(mac_content_rect_body | grep -cE "$NAME_RE" || true)" "macContentRect b
 # App/RemoteWindowRendering/ restated where Tier 1 can actually run it.
 pin 0 "$(find "$ROOT/App/RemoteWindowRendering" -type f -name '*.swift' -exec grep -lE "$NAME_RE" {} + 2>/dev/null | wc -l | tr -d ' ' || true)" "App/RemoteWindowRendering/ reads none of the four"
 pin 0 "$(grep -cE "$NAME_RE" "$ROOT/Packages/MacdowsCore/Sources/MacdowsCore/WindowGeometry.swift" || true)" "WindowGeometry.swift reads none of the four"
+
+if [ "$PINS" -ne "$EXPECTED_PINS" ]; then
+	printf 'FAIL  %-56s %s\n' "pin count" "expected=$EXPECTED_PINS got=$PINS"
+	FAILURES=$((FAILURES + 1))
+fi
 
 echo "== summary =="
 printf 'failures=%s\n' "$FAILURES"
