@@ -69,5 +69,13 @@ publish_sites="$(awk '
     END { printf "%d/%d", guarded + 0, total + 0 }' "$BUILD_FREERDP")"
 if [ "$publish_sites" = "2/2" ]; then ok "exactly two current-publish sites in build-freerdp.sh, each inside a positive publishes_current branch ($publish_sites)"; else bad "current-publish sites guarded/total = $publish_sites (want 2/2)"; fi
 
+# Each of the seven decisions above reports exactly one ok or one bad, and the tally holds that count to
+# EXPECTED_CASES. It sees verdicts only: a condition rewritten to be always true, a SKIP exit (or any other
+# early exit 0 before this point), or the number lowered together with a removed decision all pass unnoticed.
+EXPECTED_CASES=7
+if [ $((pass + fail)) -ne "$EXPECTED_CASES" ]; then
+    bad "case tally: $((pass + fail)) cases reported, expected $EXPECTED_CASES -- a case was removed, produced no verdict, or was added"
+fi
+
 echo; echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

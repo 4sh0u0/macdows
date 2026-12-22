@@ -1407,6 +1407,9 @@ Test-Case 'an explicit -OutPath binds alongside -NoRun' {
 
 Write-Host ''
 Write-Host ("{0} test(s), {1} failed, {2} skipped" -f $script:TestTotal, $script:TestFailed, $script:TestSkipped.Count)
+# A run that reaches this summary with no case counted must not read as a pass.
+# Test-Skipped adds to TestTotal, so a run of skips only is NOT caught here.
+if ($script:TestTotal -eq 0) { Write-Host 'FAIL: no test case ran'; exit 1 }
 if ($script:TestSkipped.Count -gt 0) {
     Write-Host ''
     Write-Host '  SKIPPED (this runner could not host these -- they are NOT passes):'

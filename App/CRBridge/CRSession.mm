@@ -596,7 +596,7 @@ typedef NS_ENUM(NSInteger, CRSessionState) {
     /* The store key of the last answer -respondToClipboardDataRequest:bytes: put (T_main only). */
     uint32_t _clipAnswerSequence;
     /* Manual-reset (W4a review H2) -- WinPR's POSIX event backend on this platform never
-     * actually implements auto-reset (winpr/libwinpr/synch/event.c:279-280 logs "auto-reset
+     * actually implements auto-reset (winpr/libwinpr/synch/event.c, CreateEventA, logs "auto-reset
      * events not yet implemented" and creates a plain, never-auto-cleared event regardless
      * of the bManualReset argument, confirmed by that exact warning appearing in this
      * project's own logs when this was still created auto-reset). An event that silently
@@ -850,7 +850,7 @@ static BOOL crb_window_common(rdpContext *context, const WINDOW_ORDER_INFO *orde
     }
 
     /* W3 route B step 1: the two client-rectangle anchors, bit-gated in TWO INDEPENDENT `if`s
-     * because window.c reads them that way (:334 for CLIENT_AREA_OFFSET, :395 for
+     * because window.c reads them that way (update_read_window_state_order, one `if` for CLIENT_AREA_OFFSET, one for
      * WND_CLIENT_DELTA) -- a single combined gate would copy one pair's never-written value
      * whenever only the other bit was set. Same memset-zero else-case discipline as OWNER and
      * VIS_OFFSET above; WindowModel/PendingWindowState's delta-merge is what turns "bit absent"
@@ -967,9 +967,9 @@ static BOOL crb_notify_icon_common(rdpContext *context, const WINDOW_ORDER_INFO 
     ev.payload.notifyIcon.windowId = orderInfo->windowId;
     ev.payload.notifyIcon.notifyIconId = orderInfo->notifyIconId;
 
-    /* adr/0014 §7: NOTIFY_ICON_STATE_ORDER.version (freerdp/window.h:242), bit-gated on
+    /* adr/0014 §7: NOTIFY_ICON_STATE_ORDER.version (include/freerdp/window.h), bit-gated on
      * WINDOW_ORDER_FIELD_NOTIFY_VERSION (0x8) exactly like the tooltip below -- upstream
-     * only reads the field inside that same bit's `if` (libfreerdp/core/window.c:948-954),
+     * only reads the field inside that same bit's `if` (update_read_notification_icon_state_order, window.c),
      * so reading it unconditionally would surface whatever the memset left behind. Carried
      * for COUNTING/LOGGING only: MS-RDPERP makes the NIN_ family's availability conditional
      * on this value, which is exactly why adr/0014 §1's v1 sends the version-free
@@ -1156,7 +1156,7 @@ static BOOL crb_monitored_desktop(rdpContext *context, const WINDOW_ORDER_INFO *
         client_rail_server_start_cmd(p->rail);
     }
     /* F-ja-4 lane E: the real work area, right after the start command. That command's own
-     * sysparam reports the WHOLE desktop as the work area (client_rails.c:48-60), so without this
+     * sysparam reports the WHOLE desktop as the work area (client_rail_server_start_cmd in client_rails.c), so without this
      * the server snaps, maximises and restores RemoteApp windows with their title bar under the
      * Mac menu bar. One sysparam carrying only the work-area mask, the same order the upstream X11
      * client sends after the start command since 3.31.0 (xf_rail.c, xf_rail_send_workarea). Its
@@ -1358,9 +1358,9 @@ static UINT crb_gfx_map_surface_to_window(RdpgfxClientContext *context,
             ev.payload.surfaceMapped.mappedWidth = pdu->mappedWidth;
             ev.payload.surfaceMapped.mappedHeight = pdu->mappedHeight;
             /* targetWidth/targetHeight deliberately left at the memset-0 above: the plain
-             * PDU (rdpgfx.h:388-394) has no such fields on the wire, and (0,0) is exactly
+             * PDU (RDPGFX_MAP_SURFACE_TO_WINDOW_PDU in channels/rdpgfx.h) has no such fields on the wire, and (0,0) is exactly
              * crdpq.h's documented "no target hint accompanied this map" sentinel. NOT set to
-             * mappedWidth/Height the way upstream's own gdi handler does (gfx.c:1937-1938) --
+             * mappedWidth/Height the way upstream's own gdi handler does (gdi_MapSurfaceToWindow in gdi/gfx.c) --
              * that fallback belongs to a consumer that wants an effective target, not to this
              * transport, which must keep "the wire carried no hint" distinguishable from "the
              * hint equalled mapped" (phase3 M1 F2 measures precisely that difference). That
@@ -1389,7 +1389,7 @@ static UINT crb_gfx_map_surface_to_scaled_window(RdpgfxClientContext *context,
          * What was falsified (L4 round-2 audit, recorded in docs/matrix/sample-audit-2026-09.md
          * §7): this comment used to say the server picks the scaled variant "whenever the
          * client's GFX caps don't carry AVC_DISABLED (e.g. H264-enabled builds)". Our caps
-         * ALWAYS carry AVC_DISABLED -- rdpgfx_main.c:386 and :389 (3.31.1; :373-387 at 3.30.0) set it in BOTH arms of its
+         * ALWAYS carry AVC_DISABLED -- rdpgfx_send_supported_caps in rdpgfx_main.c sets it in BOTH arms of its
          * `#ifdef WITH_GFX_H264` (the H264 arm is gated on `!GfxAVC444`, and `FreeRDP_GfxAVC444`
          * defaults FALSE and is set nowhere in this repo), so the flag does not move with the
          * build config at all. The timeline independently rules the flip out: this observation
@@ -1471,7 +1471,7 @@ static UINT crb_gfx_reset_graphics(RdpgfxClientContext *context, const RDPGFX_RE
  *
  * Unlike the Map*-and-ResetGraphics hooks, CapsAdvertise is the SENDER slot: rdpgfx_on_open's
  * rdpgfx_send_supported_caps hands the PDU to context->CapsAdvertise, whose default IS
- * the function that puts the advertise on the wire (rdpgfx_main.c:2623 at 3.31.1; :2612 at 3.30.0). Not forwarding
+ * the function that puts the advertise on the wire (rdpgfx_send_caps_advertise_pdu in rdpgfx_main.c). Not forwarding
  * would silently break GFX negotiation for the session, so when orig is somehow absent we
  * mirror IFCALLRESULT's own default (ERROR_BAD_CONFIGURATION) rather than pretend the
  * advertise was sent. CapsConfirm's client-side default is NULL (only the server half of
@@ -1660,9 +1660,9 @@ static UINT crb_gfx_update_window_from_surface(RdpgfxClientContext *context, gdi
          * re-deriving `dirty` from "rects added since the previous entry" is the separate change
          * that would let the clear be conditional without moving the measurement.
          *
-         * The original reason for the clear is unchanged: gdi_WindowUpdate (gfx.c:252-257) hands
+         * The original reason for the clear is unchanged: gdi_WindowUpdate (in gdi/gfx.c) hands
          * the ENTIRE responsibility for consuming invalidRegion to this callback, exactly the way
-         * gdi_OutputUpdate (gfx.c:174-250) discharges it for its own path at gfx.c:248. Before W4b
+         * gdi_OutputUpdate (in gdi/gfx.c) discharges it for its own path at its `fail:` label. Before W4b
          * this file never did it and the region only ever grew, which is what produced the regedit
          * white-block bug (a live surface reporting the same rect count and extents across 5+
          * several-seconds-apart updates). */
@@ -1731,7 +1731,7 @@ static UINT crb_gfx_update_window_from_surface(RdpgfxClientContext *context, gdi
  * unmap that the very same stack frame provoked.
  *
  * THE FACT THAT MAKES THIS WORK, verified in the vendored FreeRDP: gdi_DeleteSurface is the ONLY
- * caller of UnmapWindowForSurface in the whole tree (gfx.c:1344-1346 -- `if (surface->windowMapped)
+ * caller of UnmapWindowForSurface in the whole tree (gdi/gfx.c, inside gdi_DeleteSurface -- `if (surface->windowMapped)
  * IFCALLRESULT(..., context->UnmapWindowForSurface, context, surface->windowId)`; the sole other
  * mentions are the typedef and gdi_graphics_pipeline_init_ex's assignment), and it calls it
  * SYNCHRONOUSLY, on the delete's own thread, inside context->mux, before freeing the surface. So
@@ -1856,7 +1856,7 @@ static NSError *_Nullable crb_decode_path_refusal_error(const CRBridgeContext *p
 BOOL CRBGfxDecodePathIntact(const void *_Nullable surfaceCommand, const void *_Nullable updateSurfaces)
 {
     /* ADR-0017 §4 A2: both decode callbacks must be installed; either missing means the
-     * gdi decode path was deactivated (gfx.c:2052-2057) and frames would silently never
+     * gdi decode path was deactivated (gdi_graphics_pipeline_init_ex in gdi/gfx.c) and frames would silently never
      * arrive. Pure and header-visible so the App test bundle can pin its meaning. */
     return surfaceCommand != NULL && updateSurfaces != NULL;
 }
@@ -1907,7 +1907,7 @@ static void crb_on_channel_connected(void *context, const ChannelConnectedEventA
         RdpgfxClientContext *gfx = (RdpgfxClientContext *)e->pInterface;
 
         /* adr/0005 §2's startup invariant, ADR-0017 §4 row A2: a silent upstream change that
-         * nulls these (gfx.c:2052-2057, triggered by DeactivateClientDecoding=TRUE) means
+         * nulls these (gdi_graphics_pipeline_init_ex in gdi/gfx.c, triggered by DeactivateClientDecoding=TRUE) means
          * "black window, zero errors". Explicit check + connection abort, not WINPR_ASSERT:
          * an assert aborts the whole process instead of refusing one session, is dropped by
          * any build configuration that defines NDEBUG (this project's Release does not
@@ -2464,7 +2464,7 @@ static BOOL crb_pre_connect(freerdp *instance)
         return FALSE;
     /* Optional launch arguments (CRSession.h's programArguments contract): the RAIL
      * channel itself turns this setting into the connect-time Exec order's
-     * RemoteApplicationArguments field (client_rails.c:68-82) -- nothing else to wire. */
+     * RemoteApplicationArguments field (client_rail_server_start_cmd in client_rails.c) -- nothing else to wire. */
     if (session.programArguments.length > 0)
     {
         if (!freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationCmdLine,
@@ -2737,7 +2737,7 @@ static void crb_outbound_visitor(const CrdpCommand *cmd, void *vctx)
             notify.windowId = cmd->payload.notifyEvent.windowId;
             notify.notifyIconId = cmd->payload.notifyEvent.notifyIconId;
             /* No narrowing cast, deliberately (adr/0014 §4): RAIL_NOTIFY_EVENT_ORDER::message
-             * is UINT32 (freerdp/rail.h:437), unlike RAIL_SYSCOMMAND_ORDER::command's UINT16
+             * is UINT32 (include/freerdp/rail.h), unlike RAIL_SYSCOMMAND_ORDER::command's UINT16
              * one case up -- the two cases look alike enough that copying that case's
              * (UINT16) cast down here would silently truncate every NIN_ value. */
             notify.message = cmd->payload.notifyEvent.message;
@@ -2908,7 +2908,7 @@ static void *crb_rdp_thread_main(void *arg)
             /* H2: Reset before drain, unconditionally, every iteration -- not "only if
              * this handle was the one that woke us". WinPR's POSIX event backend on this
              * platform doesn't actually implement auto-reset at all
-             * (winpr/libwinpr/synch/event.c:279-280 logs "auto-reset events not yet
+             * (winpr/libwinpr/synch/event.c, CreateEventA, logs "auto-reset events not yet
              * implemented" and creates a plain event regardless of bManualReset; confirmed
              * live by that exact warning appearing when this event used to be created
              * auto-reset), so _outboundWakeupEvent is now created manual-reset
@@ -4078,7 +4078,7 @@ cleanup:
     cmd.payload.notifyEvent.windowId = windowId;
     cmd.payload.notifyEvent.notifyIconId = notifyIconId;
     /* uint32_t all the way through -- RAIL_NOTIFY_EVENT_ORDER::message is UINT32
-     * (freerdp/rail.h:437), unlike -sendSysCommand:command:'s UINT16 (rail.h:430). */
+     * (include/freerdp/rail.h), unlike -sendSysCommand:command:'s UINT16 (RAIL_SYSCOMMAND_ORDER). */
     cmd.payload.notifyEvent.message = message;
     crdpq_outbound_post(_outboundQueue, &cmd);
 }
@@ -4489,7 +4489,7 @@ static void crb_send_key(crdpq_outbound_t *queue, uint16_t macKeyCode, DWORD key
             break;
         case CRModifierKeyHelp:
         case CRModifierKeyFunction:
-            /* MRDPView.m:624-631: both NSEventModifierFlagHelp and NSEventModifierFlagFunction
+            /* MRDPView.m, updateFlagState: both NSEventModifierFlagHelp and NSEventModifierFlagFunction
              * map to the same RDP_SCANCODE_HELP -- not a toggle, matches the reference
              * implementation (neither case sets release = press = TRUE). */
             scancode = RDP_SCANCODE_HELP;

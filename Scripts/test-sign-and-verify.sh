@@ -83,6 +83,8 @@
 #     EXIT trap was seen not to start at all); SIGKILL cannot be cleaned up; the limit on the
 #     notarization wait (--timeout) is checked as an argument and a pin only, the real tool's
 #     behaviour at the limit is not measured;
+#     when a signal case reads an unexpected exit status, one line of readings per signal run
+#     that reached its wait is printed before the case tally (see SG_READINGS below);
 #   - source pins: no bare "${NAME[@]}" expansion; the trap's success-sentinel shape, closed: the
 #     sentinel name occurs exactly three times in the code; every variable the trap reads is
 #     initialised before it is installed; one mktemp call and one rm in the whole script, the rm
@@ -132,6 +134,9 @@
 #   SIGN_AND_VERIFY_PINS_ONLY=1        compute the source pins on that file and report them: no
 #                                      fixture is built and the script under test is not run. The last
 #                                      line is "test-sign-and-verify: PINS-ONLY ...", never PASS or FAIL.
+#   SIGN_AND_VERIFY_SIGNAL_READINGS=<path>  when every case has run, copy the readings of the
+#                                      signal runs to that file (an empty value counts as unset); a
+#                                      failed copy is reported on stderr and changes no verdict.
 # Exit: 0 when every case passes, 1 otherwise. Last line: "test-sign-and-verify: PASS|FAIL ...".
 # CI judges by that last line, not by the exit status alone. This script has an EXIT trap itself, so
 # it fails closed the same way as the script it tests: under bash 3.2 a death on an unbound
@@ -1618,6 +1623,10 @@ done
 # signal_case <id> <interpreter> <signal> <win5|submit> [single|group|child|cleanup] [plain|slow]; sets
 # SG_RC (or SYNCFAIL / HANG).
 SG_RC="" SG_OUT="" SG_STUBS="" SG_LOG=""
+# Readings of every signal run that reaches its wait, kept to help tell apart why a case can read
+# an unexpected exit status. Between the launch and the wait only assignments are added, and after
+# it only builtins, so no extra process is started. Printed only if a signal case reads one.
+SG_READINGS="$TMP/signal-readings.txt" SG_SEEN="$$ $PG_PID" SG_MAXPID="$PG_PID" SG_SHOW=0 sg_n=0
 # reap_copies <recording mktemp log>: end any copy of the fixture launched from a recorded
 # DYLD-check directory (a run killed with -9 cannot do it itself).
 reap_copies() {
@@ -1638,6 +1647,7 @@ reap_copies() {
 }
 signal_case() {
 	local id="$1" how="$2" sig="$3" point="$4" deliver="${5:-single}" fixture="${6:-plain}" dir app i=0 pid synced=0 dyld spid rc
+	local sg_sync=0 sg_poll=0 sg_t0=0 sg_t1=0 sg_t2=0 sg_seen=no sg_below=no sg_guard=0 sg_l=""
 	local interp=() offl=()
 	SG_RC="" SG_OUT="" SG_STUBS="" SG_LOG=""
 	[ "$NOTARY_SAFE" -eq 1 ] || return 1
@@ -1661,6 +1671,7 @@ signal_case() {
 	if [ "$point" = win5 ]; then offl=(--offline); fi
 	SV_SLOW_MARK="$dir/term.mark" SV_MKTEMP_LOG="$SG_LOG" PATH="$SG_STUBS:$PATH" /usr/bin/perl -e '$SIG{INT}=$SIG{HUP}=$SIG{TERM}="DEFAULT"; setpgrp(0,0); exec @ARGV' ${interp[@]+"${interp[@]}"} "$SUT" --identity - ${offl[@]+"${offl[@]}"} "$app" >"$SG_OUT" 2>&1 </dev/null &
 	pid=$!
+	sg_t0=$SECONDS
 	while [ "$i" -lt 200 ]; do
 		if [ "$point" = win5 ]; then
 			dyld="$(grep 'macdows-dyld-check' "$SG_LOG" 2>/dev/null | head -n 1 || true)"
@@ -1675,6 +1686,7 @@ signal_case() {
 		sleep 0.1
 		i=$((i + 1))
 	done
+	sg_sync=$i
 	if [ "$synced" -ne 1 ]; then
 		kill -9 "$pid" 2>/dev/null || true
 		{ wait "$pid" || true; } 2>/dev/null
@@ -1706,13 +1718,21 @@ signal_case() {
 		sleep 0.1
 		i=$((i + 1))
 	done
+	sg_poll=$i sg_t1=$SECONDS
 	if kill -0 "$pid" 2>/dev/null; then
 		kill -9 "$pid" 2>/dev/null || true
 		SG_RC="HANG"
 	fi
 	rc=0
 	{ wait "$pid" || rc=$?; } 2>/dev/null
+	sg_t2=$SECONDS
 	if [ "$SG_RC" = "HANG" ]; then reap_copies "$SG_LOG"; else SG_RC="$rc"; fi
+	case " $SG_SEEN " in *" $pid "*) sg_seen=yes ;; *) ;; esac
+	if [ "$pid" -le "$SG_MAXPID" ]; then sg_below=yes; else SG_MAXPID="$pid"; fi
+	SG_SEEN="$SG_SEEN $pid"
+	if [ -r "$SG_OUT" ]; then while IFS= read -r sg_l; do case "$sg_l" in *"read exit status 0 before the script completed"*) sg_guard=$((sg_guard + 1)) ;; *) ;; esac; done <"$SG_OUT"; fi
+	printf '%s %s %s %s: pid %s, wait %s, SG_RC %s, polls %s/%s, SECONDS %s/%s/%s, seen %s, at or below the highest pid seen %s, guard lines %s, suite bash %s, suite pid %s\n' \
+		"$id" "$how" "$sig" "$deliver" "$pid" "$rc" "$SG_RC" "$sg_sync" "$sg_poll" "$sg_t0" "$sg_t1" "$sg_t2" "$sg_seen" "$sg_below" "$sg_guard" "$BASH_VERSION" "$$" >>"$SG_READINGS" || true
 	# Reap what the stub may have left (it is bounded to 30 s, and was released above).
 	if [ -s "$SG_STUBS/submit.pid" ]; then
 		spid="$(cat "$SG_STUBS/submit.pid")"
@@ -1749,7 +1769,7 @@ sig_cell() {
 	for how in bash32 shebang; do
 		n="$how $label"
 		if signal_case "$id" "$how" "$sig" "$point" "$deliver" "$fixture"; then
-			if [ "$SG_RC" = "$want" ]; then ok "$n: exit status $SG_RC"; else bad "$n: exit status $SG_RC (want $want)"; fi
+			if [ "$SG_RC" = "$want" ]; then ok "$n: exit status $SG_RC"; else bad "$n: exit status $SG_RC (want $want)"; SG_SHOW=1; fi
 			if ! grep -qF 'sign-and-verify.sh: OK' "$SG_OUT"; then ok "$n: no OK line"; else bad "$n: the interrupted run printed the OK line"; fi
 			if [ "$point" = win5 ]; then
 				if ! copy_running "$SG_LOG"; then ok "$n: the DYLD-check copy is not running any more"; else bad "$n: the DYLD-check copy outlived the script"; fi
@@ -1816,6 +1836,14 @@ closed_stderr_case() {
 }
 closed_stderr_case
 
+# A signal case read an unexpected exit status: print the readings of every signal run (a run that
+# stopped before its wait has no line) and how many lines there are. Not cases: the tally is unchanged.
+if [ "$SG_SHOW" -eq 1 ]; then echo "== signal-case readings (a signal case read an unexpected exit status)"; fi
+if [ "$SG_SHOW" -eq 1 ] && [ -r "$SG_READINGS" ]; then while IFS= read -r sg_l; do echo "  readings: $sg_l"; sg_n=$((sg_n + 1)); done <"$SG_READINGS"; fi
+if [ "$SG_SHOW" -eq 1 ]; then echo "== $sg_n lines of signal-case readings"; fi
+# SIGN_AND_VERIFY_SIGNAL_READINGS (see Usage): copy the readings there with builtins only.
+SG_COPY="${SIGN_AND_VERIFY_SIGNAL_READINGS:-}"
+if [ -n "$SG_COPY" ] && ! { [ -r "$SG_READINGS" ] && { while IFS= read -r sg_l; do printf '%s\n' "$sg_l"; done <"$SG_READINGS"; } >"$SG_COPY"; }; then echo "test-sign-and-verify: could not copy the signal-case readings to $SG_COPY (no readings, or the file cannot be written)" >&2; fi
 EXPECTED_CASES=412
 if [ $((pass + fail)) -ne "$EXPECTED_CASES" ]; then
 	bad "case tally: $((pass + fail)) cases reported, expected $EXPECTED_CASES -- a case was removed, produced no verdict, or was added"

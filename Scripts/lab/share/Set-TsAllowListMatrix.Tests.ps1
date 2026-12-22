@@ -1079,6 +1079,9 @@ Test-Case 'Set-TsAllowListMatrix.ps1 is byte-identical after the whole run' {
 Write-Host ''
 Write-Host ("{0} test(s), {1} failed, {2} assertion(s)" -f
     $script:TestTotal, $script:TestFailed, $script:AssertTotal)
+# A run that reaches this summary with no case counted must not read as a pass.
+# Exit 1, not 3: exit 3 here means "could not run here" (the version gate above).
+if ($script:TestTotal -eq 0) { Write-Host 'FAIL: no test case ran'; exit 1 }
 if ($script:TestFailed -gt 0) {
     Write-Host ''
     foreach ($f in $script:TestFailures) { Write-Host "  - $f" }

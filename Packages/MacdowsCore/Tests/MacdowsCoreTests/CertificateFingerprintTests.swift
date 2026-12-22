@@ -63,5 +63,73 @@ struct CertificateFingerprintTests {
             _ = try JSONDecoder().decode([CertificateFingerprint].self, from: Data("[\"00:11\"]".utf8))
         }
     }
+
+    // MARK: separators beyond colon, space and hyphen
+
+    /// `lower` as 32 two-digit bytes joined by `separator`.
+    static func bytes(joinedBy separator: String) -> String {
+        let digits = Array(lower)
+        return stride(from: 0, to: digits.count, by: 2)
+            .map { String(digits[$0..<$0 + 2]) }
+            .joined(separator: separator)
+    }
+
+    // Guards the `parse` doc sentence that lists tab, CR, LF and CR LF as separators. Each one is
+    // named here on purpose, so shrinking `acceptedSeparators` cannot make this test shrink with it.
+    @Test("tab, CR, LF and CR LF each separate the digits, and may pad both ends, like a colon does",
+          arguments: ["\t", "\r", "\n", "\r\n"])
+    func controlSeparatorsNormalise(separator: String) throws {
+        let between = Self.bytes(joinedBy: separator)
+        for input in [between, separator + between + separator] {
+            let parsed = try CertificateFingerprint.parse(input).get()
+            #expect(parsed.canonical == Self.lower, "\(input.debugDescription)")
+        }
+    }
+
+    // Guards the Windows paste path: the four display lines arrive with CR LF line ends, and Swift
+    // reads each CR LF as one Character that has to be in `acceptedSeparators` by itself.
+    @Test("the four display lines pasted with Windows line endings parse back to the same fingerprint")
+    func displayFormWithCRLFLinesParsesBack() throws {
+        let fp = try CertificateFingerprint.parse(Self.lower).get()
+        let pasted = fp.displayLines.joined(separator: "\r\n") + "\r\n"
+        #expect(pasted.contains("\r\n"))
+        #expect(try CertificateFingerprint.parse(pasted).get() == fp)
+    }
+
+    // Guards the `acceptedSeparators` doc sentence for every member, including any added later.
+    @Test("every accepted separator, between the digits or around them, normalises to the canonical form",
+          arguments: CertificateFingerprint.acceptedSeparators.sorted())
+    func everyAcceptedSeparatorNormalises(separator: Character) throws {
+        let text = String(separator)
+        let between = Self.bytes(joinedBy: text)
+        for input in [between, text + between + text] {
+            let parsed = try CertificateFingerprint.parse(input).get()
+            #expect(parsed.canonical == Self.lower, "\(input.debugDescription)")
+        }
+    }
+
+    // Guards the other side of the same sentence: a character that merely looks like a separator
+    // is still an invalid character, so the set is not widened by accident.
+    @Test("a lookalike that is not an accepted separator is an invalid character",
+          arguments: [".", "_", ",", "\u{00A0}", "\u{2003}", "\u{000B}", "\u{000C}"])
+    func lookalikeSeparatorsAreRefused(lookalike: String) throws {
+        let character = try #require(lookalike.first)
+        try #require(!CertificateFingerprint.acceptedSeparators.contains(character))
+        let input = String(Self.lower.prefix(2)) + lookalike + String(Self.lower.dropFirst(2))
+        #expect(CertificateFingerprint.parse(input) == .failure(.invalidCharacter), "\(input.debugDescription)")
+    }
+
+    // Guards the `ParseError.empty` doc sentence ("Nothing but separators") for every separator.
+    @Test("input made only of separators, CR LF included, is empty")
+    func separatorOnlyInputIsEmpty() {
+        // The sweeps over `acceptedSeparators` (here and in the parameterised test above) run zero times
+        // on an empty set, so the seven members are named: a shrunken set cannot pass unseen.
+        #expect(CertificateFingerprint.acceptedSeparators.isSuperset(of: [":", " ", "-", "\t", "\n", "\r", "\r\n"]))
+        for separator in CertificateFingerprint.acceptedSeparators {
+            #expect(CertificateFingerprint.parse(String(separator)) == .failure(.empty), "\(String(reflecting: separator))")
+        }
+        // One string with a lone CR, a lone LF and two CR LF, so removing any of the three is seen.
+        #expect(CertificateFingerprint.parse("\t\r\n \n\r:-\r\n") == .failure(.empty))
+    }
 }
 

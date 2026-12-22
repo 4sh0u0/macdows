@@ -862,8 +862,8 @@ static BOOL probe_window_common(rdpContext* context, const WINDOW_ORDER_INFO* or
 	 *
 	 * W3 route B step 1 (2026-09-10): the line then ends with the two RAIL client-rectangle
 	 * anchors, also remote px, also two INDEPENDENT validity bits read by the same parser:
-	 * `clientOffsetX/Y` when fieldFlags carries CLIENT_AREA_OFFSET 0x4000 (window.c:334-340),
-	 * `windowClientDeltaX/Y` when it carries WND_CLIENT_DELTA 0x8000 (window.c:395-401). All
+	 * `clientOffsetX/Y` when fieldFlags carries CLIENT_AREA_OFFSET 0x4000 (update_read_window_state_order in window.c),
+	 * `windowClientDeltaX/Y` when it carries WND_CLIENT_DELTA 0x8000 (same function). All
 	 * four are SIGNED on the wire (Stream_Read_INT32), hence %d, not the %u the margins use.
 	 *
 	 * Why these four and not `clientAreaWidth/Height`: a census of the frozen corpus
@@ -1176,7 +1176,7 @@ static UINT probe_gfx_surface_command(RdpgfxClientContext* context,
  * Unlike the Map*-and-ResetGraphics hooks above, CapsAdvertise is the SENDER slot:
  * rdpgfx_on_open's rdpgfx_send_supported_caps builds the PDU and hands it to
  * context->CapsAdvertise, whose default is rdpgfx_send_caps_advertise_pdu -- the function
- * that actually puts the advertise on the wire (rdpgfx_main.c:2612). Failing to forward
+ * that actually puts the advertise on the wire (rdpgfx_main.c, assigned in init_plugin_cb). Failing to forward
  * would not lose a log line, it would silently break GFX negotiation for the whole
  * session; and when orig is somehow absent we mirror IFCALLRESULT's own default
  * (ERROR_BAD_CONFIGURATION) rather than pretend the advertise was sent. */
