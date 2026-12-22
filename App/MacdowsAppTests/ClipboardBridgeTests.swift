@@ -239,7 +239,7 @@ func clipboardModePropertyMentions(in code: String) -> Int {
     return anySpelling - theType
 }
 
-/// The C, Objective-C and Swift sources under `relative`, skipping build products.
+/// The C, Objective-C and Swift sources under `relative`, skipping build products; throws when it finds none.
 func clipSourceFiles(under relative: String) throws -> [String] {
     let walker = try #require(FileManager.default.enumerator(atPath: clipRepoRoot().appendingPathComponent(relative).path))
     var files: [String] = []
@@ -251,6 +251,8 @@ func clipSourceFiles(under relative: String) throws -> [String] {
         }
         if ["swift", "m", "mm", "c", "h"].contains((entry as NSString).pathExtension) { files.append(path) }
     }
+    // An empty walk would make every caller's loop over the result pass vacuously.
+    try #require(!files.isEmpty, "no C, Objective-C or Swift sources under \(relative)")
     return files.sorted()
 }
 

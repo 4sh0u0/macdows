@@ -78,8 +78,14 @@ cleanup_on_exit() {
 trap cleanup_on_exit EXIT
 FAILURES=0
 NOT_RUN=0
+CASES_RUN=0
+# W1, W2, W3 and W5 always run; each binary branch below adds its own share.
+EXPECTED_CASES=4
+# After adding or removing a case, change the number of the branch it runs on; a wrong number shows
+# as the case tally line, which prints the count that ran.
 
 check() {
+	CASES_RUN=$((CASES_RUN + 1))
 	if [ "$1" -eq 0 ]; then
 		printf 'PASS  %-40s %s\n' "$2" "$3"
 	else
@@ -341,6 +347,7 @@ elif [ ! -x "$BIN" ]; then
 	printf 'FAIL  %-40s WCS_BIN is set but is not an executable file\n' "binary present"
 	FAILURES=$((FAILURES + 1))
 else
+	EXPECTED_CASES=$((EXPECTED_CASES + 1))  # W4m
 	BIN="$(cd "$(dirname "$BIN")" && pwd)/$(basename "$BIN")"
 
 	# W4m: both language modes compile (gate r1 m-8), and WCS_BIN is exactly the default-mode
@@ -372,6 +379,7 @@ if [ -n "$BIN" ] && [ -x "$BIN" ] && [ "${SAME:-1}" -ne 0 ]; then
 	printf 'NOTE  %-40s skipped: WCS_BIN is not the build of this source (rebuild it with the command above)\n' "behavioural cases"
 	NOT_RUN=$((NOT_RUN + 1))
 elif [ -n "$BIN" ] && [ -x "$BIN" ]; then
+	EXPECTED_CASES=$((EXPECTED_CASES + 9))  # W4a, W4b, W4c, W4e, W4b-prime, W4d, W4f, W4g, W4h
 	EXPECT_SHA8="$(shasum -a 256 "$BIN" | cut -c1-8)"
 	JF3="$TEST_DIR/judgement-3.txt"
 	printf 'one\ntwo\nthree\n' >"$JF3"
@@ -588,6 +596,12 @@ SWIFT
 	usage_case --pid "$NO_PID" --period-s 1
 	usage_case --pid "$NO_PID" --period-s 1 --judgement-file "$JF3" --bogus
 	check "$OK" "W4h usage refusals" "--pid 0 / -1, --period-s 0, --timeout-s 0, missing --judgement-file, unknown flag: the usage line alone, exit 64" "$TEST_DIR/w4h.txt"
+fi
+
+# Counts check() calls, not PASS lines; it bypasses check(), so a matching count prints nothing.
+if [ "$CASES_RUN" -ne "$EXPECTED_CASES" ]; then
+	printf 'FAIL  %-40s %s\n' "case tally" "$CASES_RUN cases ran, expected $EXPECTED_CASES -- a case was removed, was moved to a branch that never runs, or was added"
+	FAILURES=$((FAILURES + 1))
 fi
 
 echo "== summary =="

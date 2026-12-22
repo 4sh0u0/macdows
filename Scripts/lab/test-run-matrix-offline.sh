@@ -41,7 +41,9 @@
 # against the broken code pins nothing, and two of this suite's cases were exactly that until
 # review measured it. See mutate_delete_block.
 #
-# Exit: 0 if every case passed, 1 otherwise.
+# Exit: 0 if every case passed, 1 otherwise. An exit status of 0 read by the EXIT trap before
+# the suite completed (an unbound variable under bash 3.2, an early `exit 0`) is turned into 1;
+# after SIGTERM the trap prints the same error and the shell still ends with status 143.
 set -uo pipefail
 
 LAB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -59,13 +61,21 @@ fail() { printf 'FAIL  %s\n' "$*"; FAILURES=$((FAILURES + 1)); }
 note() { printf '        %s\n' "$*"; }
 
 SB="$(mktemp -d "${TMPDIR:-/tmp}/macdows-matrix-offline.XXXXXX")" || exit 1
+# Set to 1 at the very end of the suite, after the count checks; the EXIT trap reads it.
+TEST_COMPLETED=0
 # shellcheck disable=SC2329,SC2317  # invoked by the EXIT trap below (0.11 emits SC2329, older CI shellcheck emits SC2317 for the same indirect-invocation shape)
 cleanup() {
+	local status=$?
+	if [ "$status" -eq 0 ] && [ "$TEST_COMPLETED" -ne 1 ]; then
+		status=1
+		echo "test-run-matrix-offline: ERROR read exit status 0 before the suite completed (an unbound variable under bash 3.2, or a signal); exiting 1, except after a signal, where the shell still ends with the signal's status"
+	fi
 	if [ "$KEEP" -eq 1 ]; then
 		printf 'sandbox kept: %s\n' "$SB"
 	else
 		rm -rf "$SB"
 	fi
+	exit "$status"
 }
 trap cleanup EXIT
 
@@ -1106,9 +1116,11 @@ done
 # the PASS line prints the counted numbers, which the two checks hold to them. A mutation proof
 # whose slug does not end in -mutant is counted as a pin, and the check then reports the mutation
 # proofs one short. The count sees begin() calls only: a case whose body is emptied after begin(),
-# an early `exit 0` after a begin() (the summary and this check never run), and a hard-set
-# counter all pass unnoticed. Deleting a check_count call, or the self-test, also passes
-# unnoticed. check_count is tried on made-up numbers first: an equal count must print nothing and
+# and a hard-set counter, pass unnoticed. Deleting a check_count call, or the self-test, also
+# passes unnoticed. An early top-level `exit 0` after a begin() (the summary and this check never
+# run) no longer does: the EXIT trap reads TEST_COMPLETED, which is set just after the two checks
+# below.
+# check_count is tried on made-up numbers first: an equal count must print nothing and
 # leave FAILURES as it is, a short or an extra one must add one to it; each try runs in a command
 # substitution, so this run's counters stay untouched.
 EXPECTED_PINS=27
@@ -1119,6 +1131,8 @@ if [ "$(check_count x 30 30 h; echo "$FAILURES")" != "$FAILURES" ] || [ "$(check
 fi
 check_count 'cases began' "$CASES_RUN" "$EXPECTED_CASES" 'a case block is missing, duplicated, or was never reached'
 check_count 'mutation proofs began' "$MUTANTS_RUN" "$EXPECTED_MUTANTS" 'a mutation proof is missing or duplicated, or a case gained or lost the -mutant slug ending'
+# The two count checks above come first: the sentinel is set only once they have run.
+TEST_COMPLETED=1
 
 printf '\n'
 printf -- '---------------------------------------------------------------------\n'
