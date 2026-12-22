@@ -22,7 +22,8 @@
 #     data or changes the shell (eval, alias, unset ...); trap, set, source, exit, local and
 #     arithmetic ($((, ((, $[, [[, let, a subscript of one level of brackets on the left of = or +=,
 #     and a [ in a compound assignment) only where the script has them now; export, read, printf
-#     and ${...} only in listed shapes; a function definition (a word of anything but blanks and ; & | ( ) < > =,
+#     and ${...} only in listed shapes; a function definition
+#     (a word of anything but blanks and ; & | ( ) < > =,
 #     then ( ) with or without blanks) only for the two functions there are now; the names of the
 #     sentinel and the function on a fixed number of lines; no command word that starts with a
 #     quote or $; the code lines from the early exit for a built config through the loop that
@@ -940,7 +941,7 @@ check "lexer L5: <<- strips the leading tabs before it compares the delimiter" l
 check "lexer L6: <<< is a here-string, not a here-document" lex_L6
 check "lexer L7: \${#a[@]} and \$# do not start a comment" lex_L7
 check "lexer L8: a # line inside a string is not a comment, and S=1 on the next line is still in the string" lex_L8
-check "lexer L9: a # right after the ) that closes \$(...), <(...) or >(...) is part of the word, as in bash, a # right after the ) of a subshell starts a comment, and a <( inside \${...} does not start a process substitution" lex_L9
+check "lexer L9: a # right after the ) that closes \$(...), <(...) or >(...) is part of the word, as in bash, a # right after the ) of a subshell starts a comment, and a <( inside \${...} does not start a process substitution (read as bash 3.2 reads the last sample)" lex_L9
 check "lexer L10: a plain { inside \${...} does not nest, so the first } ends it, as in bash, and T=1 on the next line is code" lex_L10
 
 # The known-good sample K1 (never executed): the shapes the gates allow, the frame with a comment
@@ -1319,12 +1320,12 @@ else
 fi
 
 EXPECTED_CASES=112
-echo
-TEST_COMPLETED=1
 total=$((pass + fail + skip))
 if [ "$total" -ne "$EXPECTED_CASES" ]; then
 	bad "case tally: $total cases reported (ok, FAIL and SKIP lines), expected $EXPECTED_CASES -- a case produced no verdict or a case was added"
 fi
+echo
+TEST_COMPLETED=1
 if [ "$fail" -eq 0 ]; then
 	echo "test-build-freerdp-trap: PASS $total cases ($skip skipped), 0 failed (/bin/bash ${SYS_VER:-unknown}; PATH bash ${PATH_VER:-unknown})"
 else

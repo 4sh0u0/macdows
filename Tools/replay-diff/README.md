@@ -107,7 +107,7 @@ instrumentation adds events without removing any.
 ### What is claimed, and what is not
 
 No frozen phase05 capture contains the scaled event — verified independently by L4's audit,
-and not for want of instrumentation (`rail-probe.c:754-767` has logged the scaled variant,
+and not for want of instrumentation (`probe_gfx_map_surface_to_scaled_window` in `rail-probe.c` has logged the scaled variant,
 with `target*`, the whole time). The same host **did** emit it in a 2026-08-21 session. So
 its appearance on a post-2026-08-19 capture is an **expected delta against this
 pre-flip-era baseline**, and a drill record must not report it as an upstream regression.

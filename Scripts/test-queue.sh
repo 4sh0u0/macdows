@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# test-queue.sh: runs Packages/MacdowsCore/Sources/CRDPQueue's test suite three ways —
-# plain, under ThreadSanitizer, and under AddressSanitizer — and fails if any of the
-# three finds anything.
+# test-queue.sh: runs the whole MacdowsCore package's test suite (`swift test --package-path
+# Packages/MacdowsCore`, so every case of MacdowsCoreTests, the CRDPQueue ones included, not only
+# those) three ways -- plain, under ThreadSanitizer, and under AddressSanitizer -- then compiles
+# Tools/crdpq-stress/frames_full.c, a standalone C program, and runs it in the same three modes. It
+# fails if any of those six runs, or any of the three compiles, fails.
 #
 # adr/0005 §1/§3's event-queue layer (crdpq_control/crdpq_frames/crdpq_outbound) is where
 # this repo's shared-mutable-state-across-threads lives, on purpose (adr/0005 §5: this is
@@ -11,12 +13,13 @@
 # than folding into a plain `swift test`.
 #
 # `swift test --sanitize=thread`/`--sanitize=address` were verified (W3) to work cleanly
-# for this mixed C+Swift-Testing target on this toolchain — no separate cmake/clang-only
-# TSan harness turned out to be necessary, so this script is a thin, repeatable wrapper
-# around SwiftPM's own sanitizer support rather than a standalone C stress program. If a
-# future toolchain regresses that support, this is the one place to swap in a standalone
-# harness without touching every other place that might want "run the queue's stress
-# tests under a sanitizer".
+# for this mixed C+Swift-Testing target on this toolchain, so the Swift runs need no separate
+# cmake/clang-only TSan harness and are a thin, repeatable wrapper around SwiftPM's own sanitizer
+# support. The one coverage point SwiftPM cannot express, the table-full case, is the standalone
+# frames_full.c run described before CRDPQ_SRC below. If a future toolchain regresses that
+# sanitizer support, this is the one place to swap in a standalone harness for the Swift runs
+# without touching every other place that might want "run the queue's stress tests under a
+# sanitizer".
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=Scripts/lib.sh

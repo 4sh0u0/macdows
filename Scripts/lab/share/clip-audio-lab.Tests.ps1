@@ -201,5 +201,7 @@ Test-Case 'the smoke jobs'' -Command form resolves the host-local path and binds
 
 Write-Output ''
 Write-Output "$($script:TestTotal - $script:TestFailed) passed, $script:TestFailed failed"
+# A run that reaches this summary with no case counted must not read as a pass.
+if ($script:TestTotal -eq 0) { Write-Output 'FAIL: no test case ran'; exit 1 }
 if ($script:TestFailed -ne 0) { exit 1 }
 exit 0

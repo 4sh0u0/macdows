@@ -241,9 +241,9 @@ public struct KnownDifferenceTable: Sendable, Equatable {
     /// "Phase 2 W0(2) AVC caps flip" entry of `cmake_config.corrections_applied`)
     /// **falsified that** on two independent grounds:
     ///
-    /// - *Caps*: `rdpgfx_main.c:386` and `:389` (3.31.1, both arms of the `:383-390` block; `373-387` at 3.30.0) sets `RDPGFX_CAPS_FLAG_AVC_DISABLED` in **both**
+    /// - *Caps*: `rdpgfx_send_supported_caps` in `rdpgfx_main.c` sets `RDPGFX_CAPS_FLAG_AVC_DISABLED` in **both**
     ///   arms of the `WITH_GFX_H264` `#ifdef`; the H264 arm is additionally gated on runtime
-    ///   `!GfxAVC444`, which defaults `FALSE` (`core/settings.c:1234 (3.31.1; 1231-1232 at 3.30.0)`) and is set nowhere in
+    ///   `!GfxAVC444`, which defaults `FALSE` (`core/settings.c`, in `freerdp_settings_new`) and is set nowhere in
     ///   this repo. So the flip does not change the caps we advertise. The flag whose *name*
     ///   matches the scaled map — `RDPGFX_CAPS_FLAG_SCALEDMAP_DISABLE`, 10.7+ — is gated on
     ///   `WITH_CAIRO`/`WITH_SWSCALE`, both OFF before and after.
@@ -254,7 +254,7 @@ public struct KnownDifferenceTable: Sendable, Equatable {
     /// What survives is empirical and is all this entry claims: the six 2026-08-19 captures
     /// contain **zero** scaled maps (independently re-verified by the M1 L4 audit the lock's
     /// CORRECTION cites — and not for want
-    /// of instrumentation: `rail-probe.c:754-767` has handled the scaled variant, with
+    /// of instrumentation: `probe_gfx_map_surface_to_scaled_window` in `rail-probe.c` has handled the scaled variant, with
     /// `target*`, the whole time), while the same host **did** emit the variant in a
     /// 2026-08-21 session. Between those two recordings at least four things differ (client
     /// tool, session desktop size, date/session, and — only afterwards — the FreeRDP build

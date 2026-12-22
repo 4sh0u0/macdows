@@ -10,8 +10,8 @@ import Foundation
 ///    which already produces this form (lower-case `%02x`, no separator);
 ///  - the DISPLAY form (`displayLines`) is upper case, colon-separated, eight bytes per line, four
 ///    lines (UI-1 spec §5.2);
-///  - the INPUT form is whatever a user pastes into the Host Editor's preset field: colons,
-///    spaces, hyphens and mixed case are accepted; after normalisation it must be exactly 32
+///  - the INPUT form is whatever a user pastes into the Host Editor's preset field: colons, spaces, hyphens,
+///    tabs, line breaks (LF, CR, CR LF) and mixed case are accepted; after normalisation it must be exactly 32
 ///    bytes. A 20-byte value is refused with its own error (a SHA-1 thumbprint, ADR-0024 U-4).
 ///
 /// Equality is equality of the canonical form, so two fingerprints that differ only in case or
@@ -40,10 +40,10 @@ public struct CertificateFingerprint: Hashable, Sendable, Codable, CustomStringC
         case wrongLength(bytes: Int)
     }
 
-    /// Separators accepted between hexadecimal digits in user input.
-    public static let acceptedSeparators: Set<Character> = [":", " ", "-", "\t", "\n", "\r"]
+    /// Separators accepted between digits in user input; CR LF is its own member (one `Character`).
+    public static let acceptedSeparators: Set<Character> = [":", " ", "-", "\t", "\n", "\r", "\r\n"]
 
-    /// Parses user input (any case, `:` / space / `-` separators) into a fingerprint.
+    /// Parses user input (any case; `:`, space, `-`, tab, CR, LF and CR LF separators) into a fingerprint.
     public static func parse(_ input: String) -> Result<CertificateFingerprint, ParseError> {
         var digits: [Character] = []
         digits.reserveCapacity(64)

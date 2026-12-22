@@ -18,8 +18,8 @@ import Testing
 /// COVERAGE BOUNDARY, registered deliberately (not an oversight) — what replaying these
 /// captures CANNOT falsify, and which synthetic-event suite owns each gap instead:
 ///
-///  * `ZOrderSync` / `WindowShape`: the probe cannot feed them — `rail-probe.c`'s
-///    `probe_monitored_desktop` (`Tools/rail-probe/rail-probe.c:597-599`) logs only
+///  * `ZOrderSync` / `WindowShape`: the probe cannot feed them —
+///    `probe_monitored_desktop` (in `Tools/rail-probe/rail-probe.c`) logs only
 ///    `fieldFlags`/`activeWindowId`/`numWindowIds`, never the `windowIds` *array* a
 ///    `ZOrderSync` replay would need; likewise the window-order call sites log
 ///    `numVisibilityRects` as a count only, never the visibility rect list `WindowShape`

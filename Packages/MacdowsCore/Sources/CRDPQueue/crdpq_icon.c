@@ -39,7 +39,7 @@ static uint8_t crdpq_icon_premultiply(uint8_t c, uint8_t a) {
  *  Returns 0 -- never a valid stride -- when `cb` is too small for either.
  *
  *  The requirement deliberately mirrors FreeRDP's own mask-size formula
- *  (`stride * (height - 1) + row_bytes`, color.c:487) rather than `stride * height`: the
+ *  (`stride * (height - 1) + row_bytes`, `maskSize` in color.c) rather than `stride * height`: the
  *  final row's trailing pad bytes are never read, so demanding them would reject otherwise
  *  well-formed input. Reading row r at `stride * (height - 1 - r)` for `row_bytes` bytes
  *  touches at most byte `stride * (height - 1) + row_bytes - 1`, exactly this bound. */
@@ -177,7 +177,7 @@ crdpq_icon_convert_result_t crdpq_icon_convert(uint32_t bpp, uint32_t width, uin
                     r = entry[2];
                 }
             } else if (bpp == 16) {
-                /* Little-endian UINT16, RGB555 (NOT RGB565 -- color.c:424 says so outright). */
+                /* Little-endian UINT16, RGB555 (NOT RGB565 -- color.c's "RGB555, not RGB565" says so). */
                 const uint32_t v = (uint32_t)srcRow[x * 2u] | ((uint32_t)srcRow[x * 2u + 1u] << 8);
                 r = crdpq_icon_expand5(v >> 10);
                 g = crdpq_icon_expand5(v >> 5);

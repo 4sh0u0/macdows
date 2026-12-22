@@ -184,7 +184,7 @@ typedef enum {
     CRDPQ_EVENT_CLIP_DATA_REQUEST,
 } crdpq_event_type_t;
 
-/** adr/0008 §2b: a wire-faithful `RECTANGLE_16` (window.c:462/478 parses this as four
+/** adr/0008 §2b: a wire-faithful `RECTANGLE_16` (window.c, update_read_window_state_order, parses this as four
  *  `Stream_Read_UINT16`s, unsigned, window-relative) — deliberately NOT widened to
  *  int32_t the way offsets/positions elsewhere in this header are: window_order is the
  *  highest-frequency event type, and widening every visibility rect would push
@@ -198,7 +198,7 @@ typedef struct {
 } crdpq_rect_t;
 
 /** adr/0008 §2b: upper bound on `crdpq_window_order_t.visibilityRects`. The protocol's own
- *  hard ceiling is 65535 (window.c:462, a `Stream_Read_UINT16` — 2 bytes, not the 1-byte
+ *  hard ceiling is 65535 (window.c, update_read_window_state_order: a `Stream_Read_UINT16` — 2 bytes, not the 1-byte
  *  ceiling `numWindowIds` below has); 32 is a shape-based estimate (not observation-based —
  *  see adr/0008 §2b's "the observed×4 input is missing, not small" discussion) covering the
  *  scan-band decomposition of a typical rounded/irregular window region with a full extra
@@ -239,7 +239,7 @@ typedef struct {
     uint32_t numVisibilityRects;
     bool visibilityRectsTruncated;
     crdpq_rect_t visibilityRects[CRDPQ_MAX_VISIBILITY_RECTS];
-    /** adr/0010 §1: `TS_WINDOW_STATE_ORDER.visibleOffsetX/Y` (window.h:215-216, wire INT32,
+    /** adr/0010 §1: `TS_WINDOW_STATE_ORDER.visibleOffsetX/Y` (include/freerdp/window.h, wire INT32,
      *  not widened further) -- the screen-space top-left corner of the window's VISIBLE
      *  region bounding box, gated on `WINDOW_ORDER_FIELD_VIS_OFFSET` (0x00001000). This is
      *  NOT the same anchor as `offsetX/offsetY` above (`windowOffsetX/Y`, the window's own
@@ -255,10 +255,10 @@ typedef struct {
      *  Appended at the end of the struct, per adr/0008 §5's "new fields append" rule. */
     int32_t visibleOffsetX;
     int32_t visibleOffsetY;
-    /** W3 route B step 1: `TS_WINDOW_STATE_ORDER.clientOffsetX/Y` (window.h:201-202) and
-     *  `windowClientDeltaX/Y` (window.h:209-210) -- wire INT32, remote px, the two anchors that
+    /** W3 route B step 1: `TS_WINDOW_STATE_ORDER.clientOffsetX/Y` (include/freerdp/window.h) and
+     *  `windowClientDeltaX/Y` (same header) -- wire INT32, remote px, the two anchors that
      *  describe where this window's CLIENT rectangle sits relative to the screen and to the
-     *  window's own origin. Read by `libfreerdp/core/window.c:334-340` and `:395-401` through
+     *  window's own origin. Read by `libfreerdp/core/window.c`'s update_read_window_state_order, in two blocks, through
      *  `Stream_Read_INT32`, each behind its OWN validity bit:
      *  `WINDOW_ORDER_FIELD_CLIENT_AREA_OFFSET` (0x4000) for the first pair,
      *  `WINDOW_ORDER_FIELD_WND_CLIENT_DELTA` (0x8000) for the second. Two independent bits,
@@ -355,10 +355,10 @@ typedef struct {
  *    course) so a consumer can count deferred-protocol evidence separately from genuine
  *    converter/store failures — the two demand opposite reactions from an acceptance
  *    gate. Appended per adr/0008 §5's append-only rule.
- *  - `versionPresent` / `version`: `NOTIFY_ICON_STATE_ORDER.version` (freerdp/window.h:242),
+ *  - `versionPresent` / `version`: `NOTIFY_ICON_STATE_ORDER.version` (include/freerdp/window.h),
  *    gated on `WINDOW_ORDER_FIELD_NOTIFY_VERSION` (0x8) exactly like `toolTipPresent` gates
  *    the tooltip — upstream only writes the field inside that bit's `if`
- *    (libfreerdp/core/window.c:948-954), so a 0 with `versionPresent == 0` means "the order
+ *    (update_read_notification_icon_state_order in libfreerdp/core/window.c), so a 0 with `versionPresent == 0` means "the order
  *    said nothing about the version", never "version 0". OBSERVATION ONLY (adr/0014 §7):
  *    nothing in this project reads it for behavior, it is counted/logged so the precondition
  *    MS-RDPERP attaches to the NIN_ and WM_CONTEXTMENU notify messages stops being invisible
@@ -393,7 +393,7 @@ typedef struct {
 _Static_assert(sizeof(crdpq_notify_icon_t) == 280, "crdpq_notify_icon_t layout changed -- re-measure and audit consumers (adr/0008 §5 / adr/0013 §1 / adr/0014 §7)");
 
 /** adr/0008 §2a: upper bound on `crdpq_monitored_desktop_t.windowIds`. The protocol's own
- *  hard ceiling is 255 (window.c:1068, a `Stream_Read_UINT8` -- genuinely 1 byte, unlike
+ *  hard ceiling is 255 (window.c, update_read_desktop_actively_monitored_order: a `Stream_Read_UINT8` -- genuinely 1 byte, unlike
  *  `CRDPQ_MAX_VISIBILITY_RECTS` above); 96 is 4x the observed max of 24
  *  (samples/phase05-rail-events-2026-08-19). Deliberately NOT 255: adr/0008 §4 shows taking
  *  the full protocol ceiling would make this struct (not crdpq_window_order_t, the
@@ -450,8 +450,8 @@ typedef struct {
  *  32 bits, but the type stays honest about what FreeRDP actually hands us).
  *
  *  WHY ONE KIND, not a second `CRDPQ_EVENT_SURFACE_MAPPED_SCALED` (phase3 M1 U4 ruling):
- *  `RDPGFX_MAP_SURFACE_TO_SCALED_WINDOW_PDU` (rdpgfx.h:396-403) is a strict superset of the
- *  plain PDU (rdpgfx.h:388-394) — identical surfaceId/windowId/mappedWidth/mappedHeight, plus
+ *  `RDPGFX_MAP_SURFACE_TO_SCALED_WINDOW_PDU` (channels/rdpgfx.h) is a strict superset of the
+ *  plain `RDPGFX_MAP_SURFACE_TO_WINDOW_PDU` — identical surfaceId/windowId/mappedWidth/mappedHeight, plus
  *  targetWidth/targetHeight — and the SCALED variant is the one the server was actually
  *  observed to send (live 2026-08-21, real Win11 25H2 host). WHY it picks that variant is an
  *  open question, not the AVC/H264-caps story an earlier version of this comment asserted:
@@ -476,12 +476,12 @@ typedef struct {
  *  stale-recording absence; the resemblance is real but it licenses nothing here.)
  *
  *  Zero can never be a *usable* hint: upstream's own plain-variant handler models "no separate
- *  target" as `outputTarget* = mapped*` (gdi/gfx.c:1937-1938), never as 0, and a genuine 0
- *  would make gdi/gfx.c:204-205's `sx = outputTargetWidth / mappedWidth` a zero scale factor —
+ *  target" as `outputTarget* = mapped*` (gdi_MapSurfaceToWindow in gdi/gfx.c), never as 0, and a genuine 0
+ *  would make gdi_OutputUpdate's `sx = outputTargetWidth / mappedWidth` (gdi/gfx.c) a zero scale factor —
  *  a zero-area, invisible surface. Note the precise claim: nothing in the protocol FORBIDS a
  *  server sending a literal 0x0 target, and FreeRDP's receive path validates neither field
- *  (channels/rdpgfx/client/rdpgfx_main.c:2031-2039 is a length check and six `Stream_Read_*`
- *  calls), so a nonconforming server's 0x0 scaled map does alias to the plain form here. That
+ *  (in channels/rdpgfx/client/rdpgfx_main.c, rdpgfx_recv_map_surface_to_scaled_window_pdu range-checks only
+ *  mappedWidth/mappedHeight), so a nonconforming server's 0x0 scaled map does alias to the plain form here. That
  *  aliasing is harmless rather than lossy — a consumer would have to discard a zero-area hint
  *  anyway — but it is an aliasing, not an impossibility.
  *
@@ -525,7 +525,7 @@ typedef struct {
  *   - widening `surfaceId` to uint64_t  -> sizeof still 32, every offset unchanged (it fits the
  *                                          padding that already followed it); caught ONLY by
  *                                          that member's width pin. Not hypothetical: the wire
- *                                          field is UINT16 (rdpgfx.h:390), so a future
+ *                                          field is UINT16 (RDPGFX_MAP_SURFACE_TO_WINDOW_PDU::surfaceId), so a future
  *                                          "make the type honest" edit is a live possibility.
  *   - reordering `target*` ahead of `mapped*` -> sizeof, alignment and every member's width all
  *                                          unchanged; caught ONLY by the offset pins.
@@ -550,7 +550,7 @@ typedef struct {
     uint32_t surfaceId;
 } crdpq_frame_ready_t;
 
-/** ServerLocalMoveSize <- RAIL_LOCALMOVESIZE_ORDER (client/rail.h:453-460). adr/0008 §0's
+/** ServerLocalMoveSize <- RAIL_LOCALMOVESIZE_ORDER (include/freerdp/rail.h). adr/0008 §0's
  *  caveat: this shape was NEVER observed in any of the six
  *  samples/phase05-rail-events-2026-08-19 captures (the probe never dragged/resized a
  *  window) -- verified only against the header and MS-RDPERP, not real wire bytes. W3's
@@ -574,7 +574,7 @@ typedef struct {
 } crdpq_local_move_size_t;
 _Static_assert(sizeof(crdpq_local_move_size_t) == 16, "crdpq_local_move_size_t layout changed -- re-measure and audit consumers (adr/0008 §5)");
 
-/** ServerMinMaxInfo <- RAIL_MINMAXINFO_ORDER (client/rail.h:440-451). Same INT16->int32_t
+/** ServerMinMaxInfo <- RAIL_MINMAXINFO_ORDER (include/freerdp/rail.h). Same INT16->int32_t
  *  widening rationale as `crdpq_local_move_size_t.posX/posY` above applies to all eight
  *  fields here. */
 typedef struct {
@@ -590,7 +590,7 @@ typedef struct {
 } crdpq_min_max_info_t;
 _Static_assert(sizeof(crdpq_min_max_info_t) == 36, "crdpq_min_max_info_t layout changed -- re-measure and audit consumers (adr/0008 §5)");
 
-/** ServerZOrderSync <- RAIL_ZORDER_SYNC (rail.h:495-498). adr/0008 §1: despite the name,
+/** ServerZOrderSync <- RAIL_ZORDER_SYNC (include/freerdp/rail.h). adr/0008 §1: despite the name,
  *  this carries NO Z-order array -- it's a boundary marker ("a sync just happened"), not a
  *  data payload. `windowIdMarker` is opaque; do not treat it as a real windowId. The actual
  *  ordered array is `crdpq_monitored_desktop_t.windowIds` (§2a) -- a consumer of this event
@@ -1022,7 +1022,7 @@ typedef enum {
     CRDPQ_ICON_ERR_DEST,
 } crdpq_icon_convert_result_t;
 
-/** Converts one wire `ICON_INFO` (freerdp/window.h:165-178 — this parameter list is that
+/** Converts one wire `ICON_INFO` (include/freerdp/window.h — this parameter list is that
  *  struct's field set verbatim, minus the two cache identifiers) into premultiplied
  *  RGBA8888, written top-down and tightly packed at `width * 4` bytes per row into `dst`.
  *  Pure function: no allocation, no globals, no FreeRDP types — which is exactly why it
@@ -1045,7 +1045,7 @@ typedef enum {
  *    `round_up(div_ceil(width, 8), 4)`).
  *  - The color plane's stride is NOT stated consistently upstream: that same function feeds
  *    `freerdp_image_copy_no_overlap` a `nSrcStep` of 0, which defaults to an UNPADDED
- *    `width * bytesPerPixel` (color.c:1040), while the DIB format the data actually is
+ *    `width * bytesPerPixel` (freerdp_image_copy_no_overlap in color.c), while the DIB format the data actually is
  *    pads every scanline to 4 bytes. For the icon sizes that exist in practice
  *    (16/32/48-square at 8/16/24/32bpp) the two agree exactly, so neither reading has ever
  *    been exercised against the other. Rather than pick one and mis-decode the other, this
@@ -1060,11 +1060,11 @@ typedef enum {
  *    "format names give byte position in memory" convention).
  *  - 24bpp source bytes are taken as B,G,R here — the Windows DIB `RGBTRIPLE` order, which
  *    is also what FreeRDP's own pointer-data path uses for the same 24bpp shape
- *    (`PIXEL_FORMAT_BGR24`, color.c:717). Its icon path uses `PIXEL_FORMAT_RGB24` instead,
+ *    (`PIXEL_FORMAT_BGR24`, color.c's freerdp_image_copy_from_pointer_data_xbpp). Its icon path uses `PIXEL_FORMAT_RGB24` instead,
  *    which contradicts both its sibling and every other channel order in the same switch;
  *    that is treated here as an upstream inconsistency, not as evidence about the wire.
  *  - 1bpp and 4bpp are supported here; FreeRDP's own icon converter refuses them outright
- *    ("1bpp and 4bpp icons are not supported", color.c:438).
+ *    ("1bpp and 4bpp icons are not supported", logged by freerdp_image_copy_from_icon_data in color.c).
  *
  *  Alpha (adr/0013 §2):
  *  - 32bpp uses its own alpha plane, UNLESS that plane is entirely zero — a very common
@@ -1582,9 +1582,9 @@ typedef struct {
 } crdpq_cmd_sys_command_t;
 
 /** ClientNotifyEvent (adr/0014 §2): one notify-message PDU addressed at a tray icon, i.e.
- *  `RAIL_NOTIFY_EVENT_ORDER` (freerdp/rail.h:433-438) field for field. `message` is a
+ *  `RAIL_NOTIFY_EVENT_ORDER` (include/freerdp/rail.h) field for field. `message` is a
  *  `uint32_t`, NOT the `uint16_t` its `crdpq_cmd_sys_command_t` sibling above uses — the
- *  wire field really is UINT32 here (rail.h:437) and UINT16 there (rail.h:430); the two
+ *  wire field really is UINT32 here (include/freerdp/rail.h) and UINT16 there (RAIL_SYSCOMMAND_ORDER); the two
  *  commands look alike enough that narrowing this by reflex is the obvious way to corrupt
  *  a `NIN_*` (>= 0x400) value later, so the width difference is deliberate and load-bearing.
  *  v1 sends only WM_LBUTTONDOWN (0x201) then WM_LBUTTONUP (0x202) as two independent posts
