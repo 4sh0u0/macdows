@@ -37,8 +37,14 @@ trap cleanup_on_exit EXIT
 
 pass=0
 fail=0
+cases_run=0
+# 70 top-level check calls and 3 hand-written verdicts always run; the rule-2 branch adds 3 more.
+EXPECTED_CASES=73
+# After adding or removing a case, change the number of the branch it runs on (73 here, or the + 3
+# below); a wrong number shows as the case tally line, which prints the count that ran.
 check() {
     # check <name> <expected-exit> <expected-output-substring> <check-patch-queue args...>
+    cases_run=$((cases_run + 1))
     local name="$1" want_rc="$2" want_out="$3"; shift 3
     local out rc
     set +e
@@ -400,6 +406,7 @@ check 'the real deps/freerdp.lock and ThirdParty/patches agree (rule 5 on the re
 
 echo "== rule 2: git apply --check against the pinned checkout"
 if [ -e "$FREERDP_SRC/.git" ]; then
+    EXPECTED_CASES=$((EXPECTED_CASES + 3))  # the three rule-2 cases below
     check 'a header-valid patch that does not apply refuses (rule 2)' 1 'apply --check' --patch-dir "$TMP/marker" --freerdp-src "$FREERDP_SRC" --no-lock
     check 'the real queue passes rule 1 and rule 2 against the pinned checkout' 0 '' --freerdp-src "$FREERDP_SRC"
     # gate r1 m-4: a RELATIVE --patch-dir must be normalised before `git -C <submodule> apply --check`
@@ -450,6 +457,7 @@ for f in "${callers[@]}"; do
     if private_verdict "$REPO_ROOT/$f"; then one_impl=1; echo "  private rule-1 verdict in $f"; fi
 done
 if grep -qE 'FreeRDP/\(issues\|pull\)' "$REPO_ROOT/.github/workflows/tier1.yml"; then one_impl=1; echo "  private rule-1 grep in tier1.yml"; fi
+cases_run=$((cases_run + 1))
 if [ "$one_impl" -eq 0 ] && [ "$pv_ok" -eq 1 ]; then pass=$((pass + 1)); echo "  ok   build-freerdp.sh, check-patch-queue.sh and gen-notices.sh all call crdp_patch_record_ok; no private copy of the grep"; else fail=$((fail + 1)); echo "  FAIL rule 1 has more than one implementation, or the detector failed its own fixtures (pv_ok=$pv_ok)"; fi
 
 echo "== Tier 1 runs check-patch-queue.sh bare, so rule 5 cannot be switched off or aimed elsewhere there (gate r1 m-3)"
@@ -462,6 +470,7 @@ echo "== Tier 1 runs check-patch-queue.sh bare, so rule 5 cannot be switched off
 # grep -E with POSIX classes only, so GNU grep (ubuntu) and BSD grep (macOS) agree.
 cpq_lines="$(grep -n 'check-patch-queue\.sh' "$REPO_ROOT/.github/workflows/tier1.yml" | grep -vE '^[0-9]+:[[:space:]]*#' || true)"
 cpq_count="$(printf '%s\n' "$cpq_lines" | grep -c . || true)"
+cases_run=$((cases_run + 1))
 if [ "$cpq_count" -eq 1 ] && printf '%s\n' "$cpq_lines" | grep -E '^[0-9]+:[[:space:]]*\./Scripts/check-patch-queue\.sh[[:space:]]*$' >/dev/null; then
     pass=$((pass + 1)); echo "  ok   tier1.yml calls ./Scripts/check-patch-queue.sh exactly once, with no argument (line ${cpq_lines%%:*})"
 else
@@ -477,12 +486,18 @@ crdp_patch_record_ok "$TMP/marker/0001-lab.patch";    r2=$?
 crdp_patch_record_ok "$TMP/none/0001-none.patch";     r3=$?
 crdp_patch_record_ok "$TMP/buried/0001-buried.patch"; r4=$?
 set -e
+cases_run=$((cases_run + 1))
 if [ "$r1" -eq 0 ] && [ "$r2" -eq 0 ] && [ "$r3" -ne 0 ] && [ "$r4" -ne 0 ]; then
     pass=$((pass + 1)); echo "  ok   lib function: link ok, marker ok, none refused, buried refused"
 else
     fail=$((fail + 1)); echo "  FAIL lib function verdicts: link=$r1 marker=$r2 none=$r3 buried=$r4"
 fi
 
+# Cases are counted as check calls plus the three hand-written verdicts, not as pass + fail:
+# fixture_line and the missing-submodule branch change only fail.
+if [ "$cases_run" -ne "$EXPECTED_CASES" ]; then
+    fail=$((fail + 1)); echo "  FAIL case tally: $cases_run cases ran, expected $EXPECTED_CASES -- a case was removed, was moved to a branch that never runs, or was added"
+fi
 echo
 echo "$pass passed, $fail failed"
 TEST_COMPLETED=1

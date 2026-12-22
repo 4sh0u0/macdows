@@ -52,6 +52,19 @@
 # Usage: test-display-mode-pins.sh [swift-path] [command-path] [suite-path]   (defaults: the
 # tracked files; pass an older or hand-mutated copy of any to confirm a pin goes red against it.)
 set -euo pipefail
+# Guard only, nothing to clean up: an EXIT trap that reads status 0 before the completion
+# sentinel below is set prints an error and turns that status into 1; after a signal the shell
+# still ends with the signal's status.
+TEST_COMPLETED=0
+guard_on_exit() {
+	local status=$?
+	if [ "$status" -eq 0 ] && [ "$TEST_COMPLETED" -ne 1 ]; then
+		status=1
+		echo "test-display-mode-pins: ERROR read exit status 0 before the suite completed (an unbound variable under bash 3.2, or a signal); exiting 1, except after a signal, where the shell still ends with the signal's status"
+	fi
+	exit "$status"
+}
+trap guard_on_exit EXIT
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SWIFT_SRC="${1:-$SCRIPT_DIR/display_mode.swift}"
 COMMAND_SRC="${2:-$SCRIPT_DIR/display-mode.command}"
@@ -160,4 +173,7 @@ fi
 
 echo "== summary =="
 printf 'failures=%s\n' "$FAILURES"
+# Set after the pin-count comparison and the summary lines, so a bypassed or skipped comparison
+# never reads 1; only the last line below runs after it.
+TEST_COMPLETED=1
 [ "$FAILURES" -eq 0 ]

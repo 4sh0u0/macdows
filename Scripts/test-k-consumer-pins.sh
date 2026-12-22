@@ -66,6 +66,19 @@
 # Usage: test-k-consumer-pins.sh [repo root]   (default: this script's parent; pass an older
 # checkout to confirm the pins behave there.)
 set -euo pipefail
+# Guard only, nothing to clean up: an EXIT trap that reads status 0 before the completion
+# sentinel below is set prints an error and turns that status into 1; after a signal the shell
+# still ends with the signal's status.
+TEST_COMPLETED=0
+guard_on_exit() {
+	local status=$?
+	if [ "$status" -eq 0 ] && [ "$TEST_COMPLETED" -ne 1 ]; then
+		status=1
+		echo "test-k-consumer-pins: ERROR read exit status 0 before the suite completed (an unbound variable under bash 3.2, or a signal); exiting 1, except after a signal, where the shell still ends with the signal's status"
+	fi
+	exit "$status"
+}
+trap guard_on_exit EXIT
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${1:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 FAILURES=0
@@ -289,4 +302,7 @@ fi
 
 echo "== summary =="
 printf 'failures=%s\n' "$FAILURES"
+# Set after the pin-count comparison and the summary lines, so a bypassed or skipped comparison
+# never reads 1; only the last line below runs after it.
+TEST_COMPLETED=1
 [ "$FAILURES" -eq 0 ]

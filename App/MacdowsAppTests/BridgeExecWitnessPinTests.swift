@@ -70,8 +70,9 @@ struct BridgeExecWitnessPinTests {
         try #require(haystack.range(of: needle), "not found: \(needle)").lowerBound
     }
 
-    /// The body of the C function whose definition starts with `signature`: from the signature to
-    /// the first `\n}` that closes it (this file's functions all close at column 0).
+    /// The body of the C function whose definition starts with `signature`: from the signature through
+    /// the first line that is exactly `}` (the first `"\n}\n"`), that line included. CRSession.mm's
+    /// functions all close at column 0.
     private static func functionBody(_ signature: String, in raw: String) throws -> String {
         let start = try index(of: signature, in: raw)
         let end = try #require(raw[start...].range(of: "\n}\n"), "no closing brace after \(signature)")

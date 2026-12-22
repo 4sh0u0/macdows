@@ -93,13 +93,13 @@ jobs:
           # instead of a single -f-fed invocation.
           #
           # Every pattern below is PCRE and every grep call is `-P`. A grep without PCRE
-          # support does not fail the scan -- it exits 2 per pattern, the `2>/dev/null` on
-          # the grep call swallows the usage error, and `if HIT=...` reads exit 2 the same
-          # way it reads "no match", so the step announces a clean tree having matched
-          # nothing at all. That is exactly what a local reproduction on macOS does, whose
-          # /usr/bin/grep is BSD and has no -P; it cost a full round of false-clean scan
-          # evidence during the review this guard came out of. Probe once, up front, and
-          # refuse to report on a scan that cannot run.
+          # support exits 2 per pattern. That used to pass silently (the grep call's stderr
+          # went to /dev/null and `if HIT=...` read exit 2 the same way as "no match"), so the
+          # step announced a clean tree having matched nothing at all; a local reproduction on
+          # macOS, whose /usr/bin/grep is BSD and has no -P, cost a full round of false-clean
+          # scan evidence that way. The loop below now fails the step on any grep exit status
+          # other than 0 and 1. The probe stays, because it gives the plainer reason: probe once,
+          # up front, and refuse to report on a scan that cannot run.
           #
           # The probe needs a pattern that genuinely matches, on a real input line: an empty
           # pattern or an empty input would exit 1 (no match) on a working grep too, which
@@ -113,13 +113,26 @@ jobs:
           PATTERNS_FILE=".github/scan-patterns.txt"
           mapfile -t FILES < <(git ls-files | grep -vF "$PATTERNS_FILE" | while IFS= read -r f; do [ -f "$f" ] && printf '%s\n' "$f"; done)
 
+          # grep's stderr is kept for the one case that needs it: an exit status other than 0 or 1.
+          GREP_ERR="$(mktemp)"
+          trap 'rm -f "$GREP_ERR"' EXIT
           ALL_MATCHES=""
+          N=0
           while IFS= read -r pattern || [ -n "$pattern" ]; do
             [ -z "$pattern" ] && continue
             case "$pattern" in \#*) continue ;; esac
-            if HIT="$(grep -PIn "$pattern" "${FILES[@]}" 2>/dev/null)"; then
+            N=$((N + 1))
+            RC=0
+            HIT="$(grep -PIn "$pattern" "${FILES[@]}" 2>"$GREP_ERR")" || RC=$?
+            if [ "$RC" -eq 0 ]; then
               ALL_MATCHES="$ALL_MATCHES
           $HIT"
+            elif [ "$RC" -ne 1 ]; then
+              echo "::error::grep exited with status $RC on pattern number $N of $PATTERNS_FILE (pattern text not printed), so the sensitive-content scan did not complete."
+              cat "$GREP_ERR"
+              [ -z "$HIT" ] || printf 'Matches found before the error:\n%s\n' "$HIT"
+              [ -z "$ALL_MATCHES" ] || printf 'Matches of earlier patterns:\n%s\n' "${ALL_MATCHES#?}"
+              exit 1
             fi
           done <"$PATTERNS_FILE"
           ALL_MATCHES="$(printf '%s' "$ALL_MATCHES" | sed '/^$/d')"
@@ -130,6 +143,15 @@ jobs:
             exit 1
           fi
           echo "No sensitive-content matches found."
+
+      - name: Action pin check
+        # The rule in the comment above the checkout step, as a check: every `uses:` line of the
+        # workflow files names its action by a 40-digit commit hash, with the version in a trailing
+        # comment (Scripts/check-action-pins.sh), pinned by Scripts/test-check-action-pins.sh.
+        # Both calls stay bare: no FILE argument, so the default set under .github/workflows/ is read.
+        run: |
+          ./Scripts/test-check-action-pins.sh
+          ./Scripts/check-action-pins.sh
 
       - name: Live-host boundary gate regression suite
         # Runs AFTER gitleaks and the sensitive-content scan on purpose: those two are the
@@ -435,12 +457,15 @@ jobs:
         run: ./Scripts/test-build-ffmpeg-prefix.sh
 
       - name: Lab host-side PowerShell suites
-        # The two host-side scripts that carry real consequences: Set-TsAllowListMatrix.ps1
-        # (elevated, owner-manual, rewrites HKLM TSAppAllowList and owns the backup/restore
-        # clobber guards) and tsallowlist-matrix-verify.ps1 (the acceptance verdict). Both
-        # suites are offline -- they dot-source their subject with the run suppressed and drive
-        # it with fixtures, touching neither the registry nor the network -- so Tier 1 can host
-        # them, and on a Linux runner the elevated paths cannot execute even in principle.
+        # The lab's nine host-side PowerShell suites, one pwsh line each in this step. The two whose
+        # subjects carry real consequences: Set-TsAllowListMatrix.ps1 (elevated, owner-manual,
+        # rewrites HKLM TSAppAllowList and owns the backup/restore clobber guards) and
+        # tsallowlist-matrix-verify.ps1 (the acceptance verdict). Those two suites touch neither the
+        # registry nor a remote network (the verify suite's listeners are loopback). All nine are
+        # offline and need no Windows host: the first lifts its backup function out of its subject
+        # by AST and drives it against stubs, the other eight dot-source their subjects with the run
+        # suppressed; the Windows-only halves are never driven, so Tier 1 can host them and the
+        # elevated paths cannot run on Linux.
         run: |
           set -euo pipefail
 
@@ -449,7 +474,7 @@ jobs:
           # that is not there, which is worse than a red build. Same discipline as the grep -P
           # probe in the sensitive-content step.
           if ! command -v pwsh >/dev/null 2>&1; then
-            echo "::error::pwsh is not installed on this runner, so the lab's host-side PowerShell suites cannot run. They are the only automated coverage for Set-TsAllowListMatrix.ps1 (the elevated HKLM mutator and its clobber guards), tsallowlist-matrix-verify.ps1 (the acceptance verdict), server-snapshot.ps1 (the read-only A+E snapshot's channel filter, keyword counts and matrix-field composition), Set-RdsGraphicsAnalytic.ps1 (the A-prime elevated enable/restore plan and its clobber guards), window-rects-probe.ps1 (the read-only window-rectangle probe's selection, report grammar and its guarantee that no window title ever reaches the report), window-loop.ps1 (the in-session geometry sampler's line grammars, stop decision and the same no-title guarantee), window-loop-start.ps1 (the detached launch's argv quoting and its done-marker grammar) and window-loop-collect.ps1 (the sentinel/carry/rotate order that keeps one half's timeline from being collected as another's). Install PowerShell on the runner -- do NOT drop or soft-skip this step."
+            echo "::error::pwsh is not installed on this runner, so the lab's host-side PowerShell suites cannot run. They are the only automated coverage for Set-TsAllowListMatrix.ps1 (the elevated HKLM mutator and its clobber guards), tsallowlist-matrix-verify.ps1 (the acceptance verdict), server-snapshot.ps1 (the read-only A+E snapshot's channel filter, keyword counts and matrix-field composition), Set-RdsGraphicsAnalytic.ps1 (the A-prime elevated enable/restore plan and its clobber guards), window-rects-probe.ps1 (the read-only window-rectangle probe's selection, report grammar and its guarantee that no window title ever reaches the report), window-loop.ps1 (the in-session geometry sampler's line grammars, stop decision and the same no-title guarantee), window-loop-start.ps1 (the detached launch's argv quoting and its done-marker grammar) and window-loop-collect.ps1 (the sentinel/carry/rotate order that keeps one half's timeline from being collected as another's). clip-audio-lab.Tests.ps1 also drives the pure helpers of the smoke-clip-audio scripts clip-stim.ps1, clip-read.ps1, sound-play.ps1, stage-clip-audio.ps1 and readback-clip-audio.ps1 (the clipboard, sound and Win32 halves are not driven). Install PowerShell on the runner -- do NOT drop or soft-skip this step."
             exit 1
           fi
 
@@ -462,6 +487,30 @@ jobs:
           pwsh -NoProfile -File Scripts/lab/share/window-loop-start.Tests.ps1
           pwsh -NoProfile -File Scripts/lab/share/window-loop-collect.Tests.ps1
           pwsh -NoProfile -File Scripts/lab/share/clip-audio-lab.Tests.ps1
+
+      - name: Host agent PowerShell suite
+        # Tools/host-agent/MacdowsHostAgent.Tests.ps1 with the suite's own switch that leaves out
+        # its end-to-end blocks. The suite has no zero-case guard, so the step also requires a
+        # last line of a nonzero count and no failures (the count itself is not pinned). Output
+        # goes to a file, not a pipe, so the suite's own exit status is read first.
+        # The switch does not reach the probe.sh token-validation block: it still runs bash on
+        # Tools/host-agent/probe.sh, and one case lets curl try a loopback port nothing listens on.
+        run: |
+          set -euo pipefail
+          if ! command -v pwsh >/dev/null 2>&1; then
+            echo "::error::pwsh is not installed on this runner, so the host agent's PowerShell suite cannot run. Install PowerShell on the runner -- do NOT drop or soft-skip this step."
+            exit 1
+          fi
+          AGENT_LOG="${RUNNER_TEMP:-/tmp}/host-agent-suite.log"
+          AGENT_RC=0
+          pwsh -NoProfile -File Tools/host-agent/MacdowsHostAgent.Tests.ps1 -SkipEndToEnd > "$AGENT_LOG" 2>&1 || AGENT_RC=$?
+          cat "$AGENT_LOG"
+          [ "$AGENT_RC" -eq 0 ] || exit "$AGENT_RC"
+          AGENT_LAST="$(tail -n 1 "$AGENT_LOG")"
+          if ! grep -E '^[1-9][0-9]* test\(s\), 0 failed$' <<<"$AGENT_LAST" >/dev/null; then
+            echo "::error::host agent suite: the last output line must be a nonzero test count with 0 failed; got: ${AGENT_LAST}"
+            exit 1
+          fi
 
       - name: Patch queue validation
         # One implementation for the build script and CI: rule 1 (upstream record or the

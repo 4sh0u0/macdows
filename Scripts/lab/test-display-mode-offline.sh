@@ -63,7 +63,9 @@
 #      the fakes above REPRODUCE the grammar rather than checking it, and this is the case that
 #      would go red if the real one ever drifted out from under them. Neither touches a display.
 #
-# Exit: 0 if every case passed, 1 otherwise (SKIPPED never affects the exit code).
+# Exit: 0 if every case passed, 1 otherwise (SKIPPED never affects the exit code). An exit status of 0
+# read by the EXIT trap before the suite completed (an unbound variable under bash 3.2, an early `exit 0`)
+# is turned into 1; after SIGTERM the trap prints the same error and the shell still ends with status 143.
 set -uo pipefail
 
 LAB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -85,9 +87,17 @@ note() { printf '        %s\n' "$*"; }
 
 SB="$(mktemp -d "${TMPDIR:-/tmp}/macdows-display-mode-offline.XXXXXX")" || exit 1
 SB="$(cd "$SB" && pwd)" || exit 1 # normalised: no `//` from a TMPDIR ending in `/`
+# Set to 1 after the case-count comparison; a 0 read by the EXIT trap before that becomes 1.
+TEST_COMPLETED=0
 # shellcheck disable=SC2329,SC2317  # invoked by the EXIT trap below
 cleanup() {
+	local status=$?
+	if [ "$status" -eq 0 ] && [ "$TEST_COMPLETED" -ne 1 ]; then
+		status=1
+		echo "test-display-mode-offline: ERROR read exit status 0 before the suite completed (an unbound variable under bash 3.2, or a signal); exiting 1, except after a signal, where the shell still ends with the signal's status"
+	fi
 	if [ "$KEEP" -eq 1 ]; then printf 'sandbox kept: %s\n' "$SB"; else rm -rf "$SB"; fi
+	exit "$status"
 }
 trap cleanup EXIT
 
@@ -514,5 +524,8 @@ EXPECTED_CASES=18
 if [ $((PASSES + FAILURES + SKIPPED)) -ne "$EXPECTED_CASES" ]; then
 	fail "case tally: $((PASSES + FAILURES + SKIPPED)) cases reported, expected $EXPECTED_CASES -- a case produced no verdict"
 fi
+# After the comparison on purpose: a run that leaves before the comparison must not read as
+# complete.
+TEST_COMPLETED=1
 printf '\n%d passed, %d failed, %d skipped\n' "$PASSES" "$FAILURES" "$SKIPPED"
 [ "$FAILURES" -eq 0 ]

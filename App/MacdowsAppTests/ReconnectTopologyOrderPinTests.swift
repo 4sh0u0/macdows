@@ -350,7 +350,7 @@ struct ReconnectTopologyOrderPinTests {
     /// Registered limit: this is a same-spelling pin, not a same-behaviour proof. Making the App's
     /// connect path CALL the product function is the registered follow-up (lane C's blueprint
     /// §2b), deferred because the connect path must stay bit-identical through this batch.
-    @Test func theConnectPathStillSpellsTheSameThreeAssignments() throws {
+    @Test func theConnectPathStillSpellsTheSameAssignments() throws {
         let appDelegate = try source("App/Macdows/AppDelegate.swift")
         let refresh = try source(Self.refreshPath)
         for assignment in [

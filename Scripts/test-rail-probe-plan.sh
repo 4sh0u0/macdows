@@ -97,8 +97,18 @@ cleanup_on_exit() {
 trap cleanup_on_exit EXIT
 FAILURES=0
 NOT_RUN=0
+CASES_RUN=0
+# S1-S9: they always run. Tier 2 requires 72 PASS lines (9 + 63); that count is written in
+# .github/workflows/tier2.yml, separately from the two numbers here.
+EXPECTED_SOURCE_CASES=9
+# The binary cases run only on the branch below that finds a fresh binary, which adds this.
+EXPECTED_BINARY_CASES=63
+EXPECTED_CASES=$EXPECTED_SOURCE_CASES
+# After adding or removing a case, change the number of the group it belongs to; a wrong number
+# shows as the case tally line, which prints the count that ran.
 
 check() {
+	CASES_RUN=$((CASES_RUN + 1))
 	if [ "$1" -eq 0 ]; then
 		printf 'PASS  %-40s %s\n' "$2" "$3"
 	else
@@ -725,6 +735,7 @@ elif [ "$SRC" -nt "$BIN" ]; then
 	printf 'FAIL  %-40s binary is older than rail-probe.c -- rebuild before trusting any verdict below\n' "binary freshness"
 	FAILURES=$((FAILURES + 1))
 else
+	EXPECTED_CASES=$((EXPECTED_CASES + EXPECTED_BINARY_CASES))
 	# All three helpers below use `env NAME=value ... -- "$BIN" ...` (a single external command,
 	# not a `( subshell with export )`) so each invocation's environment is fully self-contained
 	# in one place: no earlier helper's export can leak into a later one, and (gate r1-A m-4/I-3
@@ -1156,6 +1167,12 @@ PLAN
 		head -3 "$TEST_DIR/stderr.txt"
 	} >"$TEST_DIR/m4.txt"
 	check "$OK" "missing value for --second-delay" "exit 2, stderr exactly 'Missing value for --second-delay', usage on stdout, no plan line" "$TEST_DIR/m4.txt"
+fi
+
+# Counts check() calls, not PASS lines; it does not go through check(), so a matching count prints nothing.
+if [ "$CASES_RUN" -ne "$EXPECTED_CASES" ]; then
+	printf 'FAIL  %-40s %s\n' "case tally" "$CASES_RUN cases ran, expected $EXPECTED_CASES -- a case was removed, was moved to a branch that never runs, or was added"
+	FAILURES=$((FAILURES + 1))
 fi
 
 echo "== summary =="
