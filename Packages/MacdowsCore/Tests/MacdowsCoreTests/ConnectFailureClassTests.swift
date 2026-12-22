@@ -11,8 +11,8 @@ struct ConnectFailureClassTests {
 
     private static let domain = "Macdows.CRSession"
 
-    /// The thirty CONNECT types of `include/freerdp/error.h:253-284`, each with its expected class.
-    /// T = {04, 05, 06, 07, 08, 0D, 1C, 1D} (eight), F = the other twenty-two.
+    /// The thirty CONNECT types of `include/freerdp/error.h`, `ERRCONNECT_PRE_CONNECT_FAILED` to `ERRCONNECT_HYBRID_REQUIRED_BY_SERVER`,
+    /// each with its expected class. T = {04, 05, 06, 07, 08, 0D, 1C, 1D} (eight), F = the other twenty-two.
     private static let connectTypes: [(type: Int, name: String, expected: ConnectFailureClass)] = [
         (0x01, "PRE_CONNECT_FAILED", .final),
         (0x02, "CONNECT_UNDEFINED", .final),

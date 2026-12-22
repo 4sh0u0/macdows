@@ -1,9 +1,9 @@
 /**
  * rdpsnd-av-probe.m: a SILENT probe of the AVFoundation node graph that FreeRDP's mac rdpsnd
- * backend builds (ThirdParty/FreeRDP/channels/rdpsnd/client/mac/rdpsnd_mac.m:193-195: one
- * AVAudioPlayerNode attached and connected to the main mixer with format nil; :331-334: each
- * buffer made as Float32, non-interleaved, at the sample rate of the format the host picked;
- * :367: scheduled on that player). It is a replica of those calls, not the backend itself: the
+ * backend builds (rdpsnd_mac_open in channels/rdpsnd/client/mac/rdpsnd_mac.m: one
+ * AVAudioPlayerNode attached and connected to the main mixer with format nil; rdpsnd_mac_play:
+ * each buffer made as Float32, non-interleaved, at the sample rate of the format the host picked,
+ * then scheduled on that player). It is a replica of those calls, not the backend itself: the
  * backend's own Open starts the engine on the default output device, which this check never does.
  *
  * Run only in a child process of rdpsnd-check (`rdpsnd-check --av-probe graph|manual`), so that an

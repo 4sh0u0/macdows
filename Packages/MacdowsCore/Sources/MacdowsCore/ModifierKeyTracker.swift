@@ -16,7 +16,7 @@ public struct ModifierKeySet: OptionSet, Sendable {
     public static let option = ModifierKeySet(rawValue: 1 << 3)
     public static let command = ModifierKeySet(rawValue: 1 << 4)
     public static let numericPad = ModifierKeySet(rawValue: 1 << 5)
-    // W4c review M4: MRDPView.m:624-631 -- NSEventModifierFlagHelp and
+    // W4c review M4: `client/Mac/MRDPView.m`'s `updateFlagState` -- NSEventModifierFlagHelp and
     // NSEventModifierFlagFunction are two *distinct* NSEvent bits, but both resolve to the
     // same RDP_SCANCODE_HELP on the wire. Kept as two separate keys here (not collapsed
     // into one), mirroring the reference implementation's own two separate switch cases,

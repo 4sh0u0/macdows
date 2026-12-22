@@ -510,11 +510,11 @@ struct CRDPQueueOutboundSingleThreadedTests {
     /// choices are what make it a real check rather than a tautology:
     ///
     /// - `message = 0xFFFF_FFFF` is precisely the value that survives a `uint16_t` narrowing
-    ///   as `0x0000_FFFF` (the predicted bug for this command -- its
-    ///   `crdpq_cmd_sys_command_t` sibling genuinely IS UINT16 at rail.h:430, while
-    ///   `RAIL_NOTIFY_EVENT_ORDER.message` is UINT32 at rail.h:437). A 16-bit `message` field
-    ///   would leave `crdpq_command_payload_t`'s own 260B size untouched, so nothing else in
-    ///   this file would go red for it.
+    ///   as `0x0000_FFFF` (the predicted bug for this command -- its `crdpq_cmd_sys_command_t`
+    ///   sibling genuinely IS UINT16 (`RAIL_SYSCOMMAND_ORDER.command` in
+    ///   `include/freerdp/rail.h`), while `RAIL_NOTIFY_EVENT_ORDER.message` is UINT32 there).
+    ///   A 16-bit `message` field would leave `crdpq_command_payload_t`'s own 260B size
+    ///   untouched, so nothing else in this file would go red for it.
     /// - `windowId`/`notifyIconId` are asymmetric, byte-distinct patterns, so a field swap, a
     ///   byte-order mistake, or a memcpy that shifted the payload cannot produce a passing
     ///   result by symmetry -- each assertion below can only hold for its own field's bytes.
@@ -965,10 +965,10 @@ struct CRDPQueueLayoutTests {
         //     all three leave sizeof at exactly 32.
         //   - width (`size(ofValue:)`): catches a member changing type. Narrowing target* to
         //     uint16_t hides the 4 lost bytes in the struct's 8B tail padding, and widening
-        //     surfaceId to uint64_t fits in the padding that already followed it, so sizeof
-        //     moves for neither. `surfaceId` is pinned too and is NOT hypothetical: it is
-        //     uint32_t here while the wire field is UINT16 (channels/rdpgfx.h:390), so a future
-        //     "make the type honest" edit is a live possibility.
+        //     surfaceId to uint64_t fits in the padding that already followed it, so sizeof moves for neither.
+        //     `surfaceId` is pinned too and is NOT hypothetical: it is uint32_t here while the wire field is
+        //     UINT16 (`RDPGFX_MAP_SURFACE_TO_WINDOW_PDU.surfaceId` in `include/freerdp/channels/rdpgfx.h`), so
+        //     a future "make the type honest" edit is a live possibility.
         //   - offset (`offset(of:)`): catches REORDERING, which nothing else here can see --
         //     permuting same-width members changes neither the struct's size nor any member's
         //     width. This is what promotes the one-shot runtime offsetof probe from the F2
@@ -1011,12 +1011,12 @@ struct CRDPQueueLayoutTests {
         #expect(MemoryLayout<CrdpCommand>.size == 264)
         // adr/0014 §4: three UINT32s = 12B. Pinned separately because the two union-level
         // expectations above CANNOT see this member at all -- it is nowhere near the 260B
-        // `crdpq_cmd_execute_t` maximum. The size pin alone is NOT enough to catch the
-        // predicted bug for this command -- narrowing `message` to `uint16_t` (plausible,
-        // since its `crdpq_cmd_sys_command_t` sibling really is UINT16 at rail.h:430 while
-        // `RAIL_NOTIFY_EVENT_ORDER.message` is UINT32 at rail.h:437) leaves sizeof at 12
-        // too, the two lost bytes absorbed by tail padding to the struct's 4B alignment.
-        // The member-width expectation below is the one that goes red on a narrowing:
+        // `crdpq_cmd_execute_t` maximum. The size pin alone is NOT enough to catch the predicted
+        // bug for this command -- narrowing `message` to `uint16_t` (plausible, since its
+        // `crdpq_cmd_sys_command_t` sibling really is UINT16 (`RAIL_SYSCOMMAND_ORDER.command` in
+        // `include/freerdp/rail.h`) while `RAIL_NOTIFY_EVENT_ORDER.message` is UINT32 there)
+        // leaves sizeof at 12 too, the two lost bytes absorbed by tail padding to the struct's 4B
+        // alignment. The member-width expectation below is the one that goes red on a narrowing:
         // Swift imports a narrowed field as UInt16, and size(ofValue:) reports 2, not 4.
         #expect(MemoryLayout<crdpq_cmd_notify_event_t>.size == 12)
         let notifyEventProbe = crdpq_cmd_notify_event_t()

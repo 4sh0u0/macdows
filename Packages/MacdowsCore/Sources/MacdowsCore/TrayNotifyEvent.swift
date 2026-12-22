@@ -1,12 +1,12 @@
 import Foundation
 
 /// adr/0014 §1: the `message` values this client sends in a RAIL ClientNotifyEvent
-/// (`RAIL_NOTIFY_EVENT_ORDER.message`, `ThirdParty/FreeRDP/include/freerdp/rail.h:437` — a
-/// wire **UINT32**, unlike `RAIL_SYSCOMMAND_ORDER.command`'s UINT16 at rail.h:430, which is
-/// why every value here is `UInt32` and `CRSession.sendNotifyEvent` takes a `uint32_t`).
-/// Values duplicated narrowly from `rail.h:137-138`, cited rather than imported — the same
-/// precedent `IsoKeyCodeCorrection`'s keycodes and `RemoteWindowRegistry.SysCommand`'s `SC_*`
-/// values already set for small wire constants in this AppKit-free, FreeRDP-free package.
+/// (`RAIL_NOTIFY_EVENT_ORDER.message`, `include/freerdp/rail.h` — a wire **UINT32**, unlike
+/// `RAIL_SYSCOMMAND_ORDER.command`'s UINT16 in the same header, which is why every value here is
+/// `UInt32` and `CRSession.sendNotifyEvent` takes a `uint32_t`). Values duplicated narrowly from
+/// `WM_LBUTTONDOWN` and `WM_LBUTTONUP` of `include/freerdp/rail.h`, cited rather than imported —
+/// the same precedent `IsoKeyCodeCorrection`'s keycodes and `RemoteWindowRegistry.SysCommand`'s
+/// `SC_*` values already set for small wire constants in this AppKit-free, FreeRDP-free package.
 ///
 /// **Why a raw button-down/up pair and not `NIN_SELECT`** (adr/0014 §1, the ratified v1
 /// shape): MS-RDPERP attaches a version precondition to the `NIN_*` family (and to
@@ -24,9 +24,9 @@ import Foundation
 /// `TrayStatusController` already implements on the AppKit side (no `NSStatusItem.menu` is
 /// ever installed, so no right-click path exists to forward in the first place).
 public enum TrayNotifyEvent {
-    /// `WM_LBUTTONDOWN` (rail.h:137).
+    /// `WM_LBUTTONDOWN` (`include/freerdp/rail.h`).
     public static let wmLButtonDown: UInt32 = 0x0000_0201
-    /// `WM_LBUTTONUP` (rail.h:138).
+    /// `WM_LBUTTONUP` (`include/freerdp/rail.h`).
     public static let wmLButtonUp: UInt32 = 0x0000_0202
 
     /// One left click on a tray icon, in wire order: down, then up — sent as TWO independent

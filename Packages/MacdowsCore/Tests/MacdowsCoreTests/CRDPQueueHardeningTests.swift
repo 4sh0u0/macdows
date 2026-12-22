@@ -156,21 +156,21 @@ struct CRDPQueueWakeupDrivenTests {
         let producerCount = 3
         let perProducer = 20_000
 
-        // Headroom under the default ceiling: 3 * 20_000 = 60_000 events against the
-        // 65536-event ceiling that crdpq_control_create applies (crdpq.h:821-823, and
-        // crdpq.h:826 for the same figure), which leaves 5_536 events of headroom.
-        // The header does not export the figure, so the literal below repeats it; keep it in
-        // step with crdpq.h. The return value of crdpq_post is discarded below, and a post
-        // into a back buffer that is at the ceiling and full is rejected and counted in
-        // crdpq_dropped_count (crdpq.h:842-853). If the total passed the ceiling and the
-        // consumer fell far enough behind, the rejected posts would fail the dropped-count
-        // check at the end, and the received total would fall short as well, although the
-        // queue would be behaving as documented. While the total stays at or below the
-        // ceiling, no post can be rejected for being at the ceiling, because the back buffer
-        // never holds more than the events posted so far. Whether the default really is 65_536
-        // is not checked here; `controlLaneCeilingUnderConcurrency` in CRDPQueueTests.swift
-        // checks it by behaviour (the default queue accepts exactly that many posts when nothing
-        // drains and rejects the rest), so a change of the figure fails that case.
+        // Headroom under the default ceiling: 3 * 20_000 = 60_000 events against the 65536-event
+        // ceiling that crdpq_control_create applies (see its doc comment in crdpq.h, and that of
+        // crdpq_control_create_with_max_capacity for the same figure), which leaves 5_536 events
+        // of headroom. The header does not export the figure, so the literal below repeats it;
+        // keep it in step with crdpq.h. The return value of crdpq_post is discarded below, and a
+        // post into a back buffer that is at the ceiling and full is rejected and counted in
+        // crdpq_dropped_count (see the doc comment of crdpq_post in crdpq.h). If the total passed
+        // the ceiling and the consumer fell far enough behind, the rejected posts would fail the
+        // dropped-count check at the end, and the received total would fall short as well,
+        // although the queue would be behaving as documented. While the total stays at or below
+        // the ceiling, no post can be rejected for being at the ceiling, because the back buffer
+        // never holds more than the events posted so far. Whether the default really is 65_536 is
+        // not checked here; `controlLaneCeilingUnderConcurrency` in CRDPQueueTests.swift checks
+        // it by behaviour (the default queue accepts exactly that many posts when nothing drains
+        // and rejects the rest), so a change of the figure fails that case.
         let defaultCeiling = 65_536
         #expect(
             producerCount * perProducer <= defaultCeiling,

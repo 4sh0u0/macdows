@@ -4405,7 +4405,7 @@ let trayClickTooltipFilter: String? = {
 
 /// MS-RDPERP `TS_RAIL_ORDER_SYSCOMMAND` `SC_*` values -- duplicated here from
 /// `App/RemoteWindowRendering/RemoteWindowRegistry.swift`'s own `SysCommand` enum (itself
-/// verified against `ThirdParty/FreeRDP/include/freerdp/rail.h:126-133`), matching this
+/// verified against the "Client System Command PDU" defines in `ThirdParty/FreeRDP/include/freerdp/rail.h`), matching this
 /// codebase's established "each layer duplicates narrowly, cites its source" precedent for
 /// small numeric constants (see e.g. `WindowOrderField`, duplicated three times over
 /// `WindowModel.swift`/`RemoteWindowRegistry.swift`/this file's own `styleDumpLine`).

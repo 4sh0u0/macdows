@@ -408,7 +408,7 @@ struct WindowModelTests {
 
     // MARK: - W3 route B step 1: clientOffsetX/Y + windowClientDeltaX/Y bit-gated delta-merge
     //
-    // TWO INDEPENDENT validity bits, exactly as window.c reads them (:334 and :395 are separate
+    // TWO INDEPENDENT validity bits, exactly as `update_read_window_state_order` reads them (separate
     // `if`s): CLIENT_AREA_OFFSET (0x4000) gates `clientOffsetX/Y`, WND_CLIENT_DELTA (0x8000) gates
     // `windowClientDeltaX/Y`. Same shape as `resizeMargin*`'s X/Y pair -- and the reason the pair
     // gets its own tests here rather than riding on the VIS_OFFSET ones: a merge that gated both

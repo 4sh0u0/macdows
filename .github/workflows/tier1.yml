@@ -242,7 +242,7 @@ jobs:
         # This suite drives the REAL probe.command in a mktemp sandbox: `nc`/`osascript` are
         # PATH-shimmed (the nc shim records argv and answers open/closed; it opens no socket), HOME is
         # redirected to a sandbox host.env carrying an RFC 5737 address, TERM_PROGRAM is cleared, and
-        # one mutation proof (gate bypassed) keeps the refusal pin honest.
+        # mutation proofs (gate bypassed / nc argv changed) keep the refusal and argv pins honest.
         run: ./Scripts/lab/test-probe-offline.sh
 
       - name: Lab ETW capture offline suite
@@ -253,9 +253,9 @@ jobs:
         # removed by a single function shared between the inline call and the EXIT trap, an
         # existing certificate pin is never re-recorded, and every line reaching etw.log passes a
         # mask so the log stays paste-safe. This suite drives the REAL wrapper, the REAL
-        # run-scenario.sh etw mode and the REAL jobs/etw-smoke.env in a mktemp sandbox, with three
-        # mutation proofs (gate bypassed / credential removal disabled / mask disabled) that
-        # require the pins to go red against a wrapper with the guard taken out.
+        # run-scenario.sh etw mode and the REAL jobs/etw-smoke.env in a mktemp sandbox. Its mutation
+        # proofs (listed in the suite's header; e.g. gate bypassed / credential removal disabled /
+        # mask disabled) require the pins to go red against a wrapper with the guard taken out.
         #
         # It also runs the lane's two python unit suites (test_wdp_etw, test_etw_summarize), which
         # cover the capture client's own wire behaviour against a fake portal on loopback and the
@@ -294,9 +294,10 @@ jobs:
         # checkpoint.sh's overlap guard, because two ETW captures disable each other's providers.
         #
         # This suite drives the REAL wrapper, the REAL checkpoint.sh, the REAL run-scenario.sh and
-        # the REAL tracked job templates in a mktemp sandbox, with four mutation proofs (gate
-        # bypassed / key whitelist bypassed / overlap guard removed / window closed before the DONE
-        # line) that require the pins to go red against a script with the guard taken out. Inside
+        # the REAL tracked job templates in a mktemp sandbox. Its mutation proofs (see the suite's
+        # header; e.g. gate bypassed / key whitelist bypassed / overlap guard removed / window
+        # closed before the DONE line) require the pins to go red against a script with the guard
+        # taken out. Inside
         # the sandbox `open`, `osascript`, `tty`, `system_profiler`, `pgrep` and `mktemp` are
         # PATH-shimmed and Scripts/run-window-smoke.command is stubbed at its own path, so nothing
         # is built, no Terminal window opens and no socket is created. The ETW capture and the
@@ -374,10 +375,18 @@ jobs:
         # maintainer machines and in Tier 2, which builds the binary.
         # So the step demands each of the nine source pins by name instead of trusting the exit code
         # alone -- a pin that silently stopped printing would otherwise leave a green step behind.
+        # A nonzero status of the suite itself (PIPESTATUS[0], not tee's) is caught and reported
+        # with its own ::error:: line, because under set -e and pipefail the step would otherwise
+        # end at the pipe without one.
         run: |
           set -euo pipefail
           SUITE_LOG="${RUNNER_TEMP:-/tmp}/rail-probe-plan.log"
-          ./Scripts/test-rail-probe-plan.sh | tee "$SUITE_LOG"
+          SUITE_RC=0
+          ./Scripts/test-rail-probe-plan.sh | tee "$SUITE_LOG" || SUITE_RC=${PIPESTATUS[0]}
+          if [ "$SUITE_RC" -ne 0 ]; then
+            echo "::error::rail-probe plan suite exited with status ${SUITE_RC} -- see the log above."
+            exit "$SUITE_RC"
+          fi
 
           # grep -c into variables, not grep -q in a pipeline (see the boundary suite step above).
           BAD=0
@@ -409,10 +418,18 @@ jobs:
         # So the step demands each of the four source pins by name instead of trusting the exit
         # code alone -- a pin that silently stopped printing would otherwise leave a green step
         # behind.
+        # A nonzero status of the suite itself (PIPESTATUS[0], not tee's) is caught and reported
+        # with its own ::error:: line, because under set -e and pipefail the step would otherwise
+        # end at the pipe without one.
         run: |
           set -euo pipefail
           SUITE_LOG="${RUNNER_TEMP:-/tmp}/window-count-sampler.log"
-          ./Scripts/test-window-count-sampler.sh | tee "$SUITE_LOG"
+          SUITE_RC=0
+          ./Scripts/test-window-count-sampler.sh | tee "$SUITE_LOG" || SUITE_RC=${PIPESTATUS[0]}
+          if [ "$SUITE_RC" -ne 0 ]; then
+            echo "::error::window-count-sampler suite exited with status ${SUITE_RC} -- see the log above."
+            exit "$SUITE_RC"
+          fi
 
           # grep -c into variables, not grep -q in a pipeline (see the boundary suite step above).
           BAD=0

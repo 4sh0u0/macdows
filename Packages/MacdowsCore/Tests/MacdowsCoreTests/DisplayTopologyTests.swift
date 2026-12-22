@@ -113,12 +113,12 @@ enum DisplayTopologyFixtures {
         //   secondary -> (−1920, 720−1800 = −1080, 1920, 1080)    [frame.maxY = 720+1080 = 1800]
         //   union     -> x ∈ [−1920, 1280], y ∈ [−1080, 720]  =>  (−1920, −1080, 3200, 1800)
         //   desktop   -> (max(0,1280), max(0,720)) × 2 = 2560 x 1440
-        // The expected desktop size is EXACTLY F2's -- identical to having no second display at
-        // all. That is ADR §3 rule 4 asserted as a number rather than left in a comment: the
-        // negative extension is unrepresentable to a server that synthesises one monitor pinned
-        // at (0,0) (`settings.c:1798-1813`), and clipping it is a recorded W4 gap, whereas
-        // translating the origin to zero would trade a visible clamp for an invisible offset.
-        // OFFLINE-FIXTURE-ONLY.
+        // The expected desktop size is EXACTLY F2's -- identical to having no second display at all.
+        // That is ADR §3 rule 4 asserted as a number rather than left in a comment: the negative
+        // extension is unrepresentable to a server that synthesises one monitor pinned at (0,0) (the
+        // single-monitor branch of `freerdp_settings_enforce_monitor_exists` in
+        // `libfreerdp/core/settings.c`), and clipping it is a recorded W4 gap, whereas translating the
+        // origin to zero would trade a visible clamp for an invisible offset. OFFLINE-FIXTURE-ONLY.
         UnionFixture(
             name: "ADR F4 — secondary left of AND above the primary (clipped negative extension)",
             displays: [
@@ -757,10 +757,10 @@ struct DisplayTopologyTests {
     }
 
     /// The seam's actual job: geometry code takes `any DisplayTopologyProviding` and is
-    /// therefore runnable under `swift test` with no display attached, which
-    /// `Package.swift:21-24` requires of everything in this target. This stands in for the
-    /// wave-2 call sites (registry, window-smoke) so the interface is exercised before they
-    /// exist, rather than being declared and left unproven.
+    /// therefore runnable under `swift test` with no display attached, which the
+    /// `Pure logic only` comment in `Packages/MacdowsCore/Package.swift` requires of everything
+    /// in this target. This stands in for the wave-2 call sites (registry, window-smoke) so the
+    /// interface is exercised before they exist, rather than being declared and left unproven.
     @MainActor
     @Test("a consumer written against the protocol works with the static provider and no display")
     func protocolIsUsableAsASeam() throws {

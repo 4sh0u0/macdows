@@ -58,7 +58,9 @@
 # copy the wrapper with one guard removed and require the case that claims to pin it to FAIL
 # against the mutant. A pin that would also pass against the broken code pins nothing.
 #
-# Exit: 0 if every case passed, 1 otherwise.
+# Exit: 0 if every case passed, 1 otherwise. An exit status of 0 read by the EXIT trap before
+# the suite completed (an unbound variable under bash 3.2, an early `exit 0`) is turned into 1;
+# after SIGTERM the trap prints the same error and the shell still ends with status 143.
 set -uo pipefail
 
 LAB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -79,13 +81,21 @@ SB="$(mktemp -d "${TMPDIR:-/tmp}/macdows-etw-offline.XXXXXX")" || exit 1
 # them as strings: a TMPDIR ending in `/` (macOS's does) would otherwise leave a `//` in $SB that
 # the wrapper's environment does not carry, and a case would fail on a path spelling.
 SB="$(cd "$SB" && pwd)" || exit 1
+# Set to 1 only after the case-count check at the end of the suite; the EXIT trap below reads it.
+TEST_COMPLETED=0
 # shellcheck disable=SC2329,SC2317  # invoked by the EXIT trap below
 cleanup() {
+	local status=$?
+	if [ "$status" -eq 0 ] && [ "$TEST_COMPLETED" -ne 1 ]; then
+		status=1
+		echo "test-wdp-etw-offline: ERROR read exit status 0 before the suite completed (an unbound variable under bash 3.2, or a signal); exiting 1, except after a signal, where the shell still ends with the signal's status"
+	fi
 	if [ "$KEEP" -eq 1 ]; then
 		printf 'sandbox kept: %s\n' "$SB"
 	else
 		rm -rf "$SB"
 	fi
+	exit "$status"
 }
 trap cleanup EXIT
 
@@ -2063,5 +2073,7 @@ EXPECTED_CASES=62
 if [ $((PASSES + FAILURES)) -ne "$EXPECTED_CASES" ]; then
 	fail "case tally: $((PASSES + FAILURES)) cases reported, expected $EXPECTED_CASES -- a case produced no verdict"
 fi
+# Placed after the case-count comparison, not before it.
+TEST_COMPLETED=1
 printf '\n%d passed, %d failed\n' "$PASSES" "$FAILURES"
 [ "$FAILURES" -eq 0 ]

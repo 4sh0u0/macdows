@@ -945,8 +945,8 @@ static void case_eight_bit_played(size_t n)
 			    r.openFormat.nSamplesPerSec);
 		if (r.playCalls != 1 || r.playSize != sizeof(payload) || memcmp(r.play, payload, sizeof(payload)) != 0)
 			why("Play got %u calls, %zu bytes; expected the 4096 8-bit bytes unchanged", r.playCalls, r.playSize);
-		/* What rdpsnd_mac.m:328-363 makes of those bytes (replicated arithmetic, not run): frames of
-		 * 2 * nChannels bytes, each pair a little-endian int16 / 32768. */
+		/* What rdpsnd_mac_play's step and loop make of those bytes (replicated arithmetic, not run):
+		 * frames of 2 * nChannels bytes, each pair a little-endian int16 / 32768 (rdpsnd_mac.m). */
 		const size_t macFrames = r.playSize / (2u * 2u);
 		const float macValue = (float)(int16_t)((uint16_t)r.play[0] | ((uint16_t)r.play[1] << 8)) / 32768.0f;
 		(void)printf("  Q2: Open %u-bit %u ch %u Hz (nBlockAlign %u, nAvgBytesPerSec %u); Play %zu bytes, "
@@ -1610,8 +1610,8 @@ int main(int argc, char* argv[])
 			return verdict_error("could not set the log level");
 	}
 
-	/* What rdpsnd_process_addin_args makes of the vector's format: / channel: / rate: arguments
-	 * (rdpsnd_main.c:980-1006), recomputed here for the table printout only. */
+	/* What rdpsnd_process_addin_args (channels/rdpsnd/client/rdpsnd_main.c) makes of the vector's
+	 * format: / channel: / rate: arguments, recomputed here for the table printout only. */
 	memset(&g_productFilter, 0, sizeof(g_productFilter));
 	for (int i = 1; i < g_productArgc; i++)
 	{
