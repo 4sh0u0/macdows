@@ -111,18 +111,18 @@ extension RailEvent {
 ///
 /// Position/offset/tracking-bound fields (windowOffsetX/Y, posX/Y, maxPosX/Y, etc.) are
 /// `Int32`, matching RAIL's wire type where verified signed (offsets can be negative in a
-/// multi-monitor layout, see `Packages/MacdowsCore/.../WindowGeometry.swift`).
-/// Size fields are `UInt32`: `WindowOrderPayload.windowWidth`/`windowHeight` (FreeRDP's
-/// order parser reads them via `Stream_Read_UINT32`, `window.c:409-410`, unlike the signed
-/// `Stream_Read_INT32` used for `windowOffsetX`/`windowOffsetY` a few lines above in the
-/// same function), and the GFX map payloads' `mappedWidth`/`mappedHeight`/`targetWidth`/
+/// multi-monitor layout, see `Packages/MacdowsCore/.../WindowGeometry.swift`). Size fields are
+/// `UInt32`: `WindowOrderPayload.windowWidth`/`windowHeight` (FreeRDP's order parser reads
+/// them via `Stream_Read_UINT32` in the `WINDOW_ORDER_FIELD_WND_SIZE` branch of
+/// `update_read_window_state_order` (`libfreerdp/core/window.c`), unlike the signed
+/// `Stream_Read_INT32` used for `windowOffsetX`/`windowOffsetY` a few lines above in the same
+/// function), and the GFX map payloads' `mappedWidth`/`mappedHeight`/`targetWidth`/
 /// `targetHeight` (both `RDPGFX_MAP_SURFACE_TO_WINDOW_PDU` variants declare all four as
-/// `UINT32` in `freerdp/channels/rdpgfx.h`; an earlier revision of this comment grouped
-/// them under "verified signed" — that classification was wrong, corrected alongside the
-/// crdpq-side int32→uint32 migration). Identifier/flag/bitmask fields
-/// (windowId, notifyIconId, surfaceId, fieldFlags, style/styleEx, show) stay `UInt32` —
-/// real data includes `style` values like `2_147_483_648` (bit 31 set), which would
-/// silently fail to decode as `Int32`.
+/// `UINT32` in `freerdp/channels/rdpgfx.h`; an earlier revision of this comment grouped them
+/// under "verified signed" — that classification was wrong, corrected alongside the crdpq-side
+/// int32→uint32 migration). Identifier/flag/bitmask fields (windowId, notifyIconId, surfaceId,
+/// fieldFlags, style/styleEx, show) stay `UInt32` — real data includes `style` values like
+/// `2_147_483_648` (bit 31 set), which would silently fail to decode as `Int32`.
 public enum RailEventKind: Sendable, Equatable {
     case windowCreate(WindowOrderPayload)
     case windowUpdate(WindowOrderPayload)
@@ -330,8 +330,8 @@ public struct WindowOrderPayload: Decodable, Sendable, Equatable {
     public let windowOffsetX: Int32
     public let windowOffsetY: Int32
     /// `UInt32`, not `Int32` — see this file's `RailEventKind` doc comment for why
-    /// (`window.c:409-410` reads these via `Stream_Read_UINT32`, unlike the signed
-    /// offsets above).
+    /// (`update_read_window_state_order` in `libfreerdp/core/window.c` reads these via
+    /// `Stream_Read_UINT32` in its `WINDOW_ORDER_FIELD_WND_SIZE` branch, unlike the signed offsets above).
     public let windowWidth: UInt32
     public let windowHeight: UInt32
     public let numVisibilityRects: UInt32
@@ -367,12 +367,12 @@ public struct WindowOrderPayload: Decodable, Sendable, Equatable {
     public let resizeMarginRight: UInt32
     public let resizeMarginBottom: UInt32
     /// W3 route B step 1 (survey §5 (b), §6.2 route B): `WINDOW_STATE_ORDER.clientOffsetX/Y`
-    /// and `windowClientDeltaX/Y`, **remote px**, signed. Two INDEPENDENT validity bits, read
-    /// by `libfreerdp/core/window.c` in two separate `if`s: `clientOffsetX/Y` is meaningful
-    /// when `fieldFlags` carries `WINDOW_ORDER_FIELD_CLIENT_AREA_OFFSET` (0x4000, window.c:334),
-    /// `windowClientDeltaX/Y` when it carries `WINDOW_ORDER_FIELD_WND_CLIENT_DELTA` (0x8000,
-    /// window.c:395). Consumers gate each pair on its own bit, never on "value != 0" -- 0 is a
-    /// legitimate wire value.
+    /// and `windowClientDeltaX/Y`, **remote px**, signed. Two INDEPENDENT validity bits,
+    /// read by `update_read_window_state_order` in `libfreerdp/core/window.c` in two
+    /// separate `if`s: `clientOffsetX/Y` is meaningful when `fieldFlags` carries
+    /// `WINDOW_ORDER_FIELD_CLIENT_AREA_OFFSET` (0x4000), `windowClientDeltaX/Y` when it
+    /// carries `WINDOW_ORDER_FIELD_WND_CLIENT_DELTA` (0x8000). Consumers gate each pair on
+    /// its own bit, never on "value != 0" -- 0 is a legitimate wire value.
     ///
     /// `Int32`, not `UInt32`: all four go through `Stream_Read_INT32`, and a negative
     /// `windowClientDelta` is the ordinary case for a window whose client area starts below a

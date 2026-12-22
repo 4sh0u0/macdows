@@ -8,8 +8,8 @@
 # repository-workflows case runs the check three ways -- `/bin/bash FILE` (the macOS 3.2 when run
 # on a Mac), `bash FILE` (the first bash on PATH) and `./FILE` (the shebang) -- and passes only
 # when the three outputs and exit statuses are identical and match what the case expects. The one
-# case that reads the repository's own workflows runs
-# the check as it is laid out in this tree; it does not hard-code today's count of `uses:` lines.
+# case that reads the repository's own workflows runs the check as it is laid out in this tree; it
+# does not hard-code today's count of `uses:` lines.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SUT="$SCRIPT_DIR/check-action-pins.sh"
@@ -47,6 +47,9 @@ H40="11d5960a326750d5838078e36cf38b85af677262"
 H39="${H40%?}"
 H41="${H40}0"
 HUP="$(printf '%s' "$H40" | tr 'a-f' 'A-F')"
+HUP39="${HUP%?}"
+HUP41="${HUP}0"
+HMIX="${H40:0:20}${HUP:20}"
 NBSP="$(printf '\302\240')"
 
 OUT=""
@@ -172,6 +175,13 @@ bad_line_case "# right after the hash, no blank" "        uses: actions/checkout
 # LC_ALL=C so that [[:space:]] does not take it for one, in bash 3.2 and in bash 5.3 alike.
 bad_line_case "U+00A0 between uses: and the value" "        uses:${NBSP}actions/checkout@$H40 # v4" "no blank after uses:"
 bad_line_case "U+00A0 between the hash and the #" "        uses: actions/checkout@$H40${NBSP}# v4" "tag or branch"
+# The length and letter-case classes of the hash, from the side the cases above leave open.
+bad_line_case "39-digit hash then # without a blank" "        uses: actions/checkout@${H39}# v4" "tag or branch"
+bad_line_case "41-digit hash then # without a blank" "        uses: actions/checkout@${H41}# v4" "tag or branch"
+bad_line_case "upper-case 40-digit hash then # without a blank" "        uses: actions/checkout@${HUP}# v4" "a # right after the commit hash"
+bad_line_case "mixed-case 40-digit hash" "        uses: actions/checkout@$HMIX # v4" "upper-case"
+bad_line_case "upper-case 39-digit hash" "        uses: actions/checkout@$HUP39 # v4" "39 hex digits"
+bad_line_case "upper-case 41-digit hash" "        uses: actions/checkout@$HUP41 # v4" "41 hex digits"
 
 echo "== comment lines and other lines are not uses: lines"
 fixture "$TMP/comments.yml" "      # uses: actions/checkout@v4" "# uses: actions/checkout@main" "    #uses: x" "$GOOD" "      - run: echo uses: actions/checkout@v4" "      - name: uses:" "        with: { uses: x }"
@@ -253,7 +263,7 @@ else
 	fi
 fi
 
-EXPECTED_CASES=54
+EXPECTED_CASES=60
 if [ $((pass + fail)) -ne "$EXPECTED_CASES" ]; then
 	bad "case tally: $((pass + fail)) cases reported, expected $EXPECTED_CASES -- a case was removed, produced no verdict, or was added"
 fi

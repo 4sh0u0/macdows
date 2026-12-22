@@ -803,11 +803,11 @@ final class RemoteWindowRegistry {
 
     /// MS-RDPERP `TS_RAIL_ORDER_SYSCOMMAND` `SC_*` values (docs/plans/phase2.md §2 W2 task
     /// item 4) this registry sends via `CRSession.sendSysCommand(_:command:)` for the
-    /// traffic-light actions `RemoteWindow.onChromeAction` reports -- verified directly
-    /// against `ThirdParty/FreeRDP/include/freerdp/rail.h:126-133`, not trusted from any
-    /// secondhand spec summary (team-lead's own instruction: "verify against FreeRDP rail
-    /// headers, don't trust my values blindly" -- they check out exactly). Kept local to
-    /// this file rather than exposed as a typed enum from `CRSession.h`
+    /// traffic-light actions `RemoteWindow.onChromeAction` reports -- verified directly against
+    /// the "Client System Command PDU" defines in ThirdParty/FreeRDP/include/freerdp/rail.h,
+    /// not trusted from any secondhand spec summary (team-lead's own instruction: "verify
+    /// against FreeRDP rail headers, don't trust my values blindly" -- they check out exactly).
+    /// Kept local to this file rather than exposed as a typed enum from `CRSession.h`
     /// (`-sendSysCommand:command:` stays the same kind of raw, undecorated `uint16_t` pipe
     /// every other outbound method on that header already is -- giving `command` a semantic
     /// meaning is this registry's job, the same split `WindowOrderField`'s bit-flag
@@ -1909,7 +1909,7 @@ final class RemoteWindowRegistry {
     /// flowing through this registry, no wire-protocol extension needed (MS-RDPERP does
     /// carry a more direct field for exactly this concept --
     /// `resizeMarginLeft/Top/Right/Bottom`, `WINDOW_ORDER_FIELD_RESIZE_MARGIN_X/Y`,
-    /// `freerdp/window.h:217-220` -- but adr/0008 §0's own sample survey found those bits
+    /// `freerdp/window.h` -- but adr/0008 §0's own sample survey found those bits
     /// inconsistently present across observed WindowCreate `fieldFlags` values, `0x1100DF1E`
     /// lacks them where `0x1900DF9E` has them; wiring a new crdpq POD field for an
     /// inconsistently-sent value needs its own adr/0008-style sample verification pass, out
@@ -1921,7 +1921,7 @@ final class RemoteWindowRegistry {
     /// `m1-wave1-rulings.md:4`; ADR-0015 §7 (d)). Three things this paragraph adds and the one
     /// above does not:
     ///   * UNIT, if it is ever wired: **remote px**. `resizeMarginLeft/Top/Right/Bottom` are
-    ///     RAIL window-order fields (`ThirdParty/FreeRDP/include/freerdp/window.h:217-220`), so
+    ///     RAIL window-order fields (`ThirdParty/FreeRDP/include/freerdp/window.h`), so
     ///     they share the wire's unit with `offsetX/Y` and `windowWidth/Height` -- Windows
     ///     space, before any flip, no `rasterScale` term.
     ///   * The paragraph above states adr/0008 §0's `fieldFlags` inconsistency as a settled

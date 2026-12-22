@@ -15,17 +15,17 @@ import Foundation
 //
 // WHY A VALUE AND NOT A LOOKUP: phase3.md §1 F1 records that the whole geometry chain has no
 // "scale" dimension at all -- the four functions take one `Double` and do a Y flip, and the
-// height they are handed comes from `NSScreen.screens.first` at the call site
-// (the former `primaryMonitorHeight` property of `App/RemoteWindowRendering/RemoteWindowRegistry.swift`). Two separate defects hide
-// in that shape: (a) only the FIRST screen is ever consulted, so the charter's
-// "request the desktop size as the union of all local screens" constraint -- in force since
-// Phase 1 per `ARCHITECTURE.md:38`, never implemented (F3) -- has nowhere to be expressed;
-// and (b) there is no place to put a scale factor, so remote pixels, mac points and backing
-// pixels are all silently the same number. This file introduces the value that both of those
-// need, WITHOUT introducing AppKit: `Packages/MacdowsCore/Package.swift:21-24` defines this
-// target as pure logic that must run under `swift test` with no display, so resolving real
-// screens stays above this boundary (the App-side collector, W1's second deliverable) and
-// this package only models and computes.
+// height they are handed comes from `NSScreen.screens.first` at the call site (the former
+// `primaryMonitorHeight` property of `App/RemoteWindowRendering/RemoteWindowRegistry.swift`).
+// Two separate defects hide in that shape: (a) only the FIRST screen is ever consulted, so
+// the charter's "request the desktop size as the union of all local screens" constraint -- in
+// force since Phase 1 per `ARCHITECTURE.md:38`, never implemented (F3) -- has nowhere to be
+// expressed; and (b) there is no place to put a scale factor, so remote pixels, mac points
+// and backing pixels are all silently the same number. This file introduces the value that
+// both of those need, WITHOUT introducing AppKit: the `Pure logic only` comment in
+// `Packages/MacdowsCore/Package.swift` defines this target as pure logic that must run under
+// `swift test` with no display, so resolving real screens stays above this boundary (the
+// App-side collector, W1's second deliverable) and this package only models and computes.
 //
 // WHAT IS STILL NOT DECIDED HERE, with the ADR section that owns it:
 //   * whether W3 advertises `DesktopScaleFactor` at all, and therefore whether
@@ -299,17 +299,17 @@ public struct DisplayTopology: Equatable, Sendable {
     /// screen layout: no displays at all, no primary or more than one, **a primary that is not
     /// at the mac origin**, a non-positive or non-finite size, or a non-positive scale.
     ///
-    /// The primary-at-origin condition is a precondition of the whole coordinate contract, not
-    /// a stylistic convention. ADR §3 rule 1 requires that "the primary itself always maps to
-    /// (0, 0) -- that is the origin corner the two coordinate systems share", and ADR §4
-    /// derives the entire anchor argument from it (upstream agrees: FreeRDP's synthesised
-    /// single monitor is pinned at `(0,0)` with `is_primary = TRUE`,
-    /// `ThirdParty/FreeRDP/libfreerdp/core/settings.c:1798-1813`). A primary at, say, mac
-    /// (100, 50) is accepted by every other check here and then produces a Windows origin of
-    /// (100, −50) -- silently, self-consistently, and wrong in every derived value. AppKit does
-    /// place the menu-bar screen at (0, 0), so in production this is defence in depth; it stops
-    /// mattering being hypothetical the moment a fixture or a future collector gets it wrong,
-    /// which would otherwise yield a green, self-consistent, wrong scenario table.
+    /// The primary-at-origin condition is a precondition of the whole coordinate contract, not a
+    /// stylistic convention. ADR §3 rule 1 requires that "the primary itself always maps to (0, 0)
+    /// -- that is the origin corner the two coordinate systems share", and ADR §4 derives the entire
+    /// anchor argument from it (upstream agrees: FreeRDP's synthesised single monitor is pinned at
+    /// `(0,0)` with `is_primary = TRUE`, in the branch of `freerdp_settings_enforce_monitor_exists`
+    /// in `libfreerdp/core/settings.c` that synthesises it). A primary at, say, mac (100, 50) is
+    /// accepted by every other check here and then produces a Windows origin of (100, −50) --
+    /// silently, self-consistently, and wrong in every derived value. AppKit does place the menu-bar
+    /// screen at (0, 0), so in production this is defence in depth; it stops mattering being
+    /// hypothetical the moment a fixture or a future collector gets it wrong, which would otherwise
+    /// yield a green, self-consistent, wrong scenario table.
     ///
     /// `nil` is a REAL state, not defensive noise: `RemoteWindowRegistry.swift`'s `handleWindowOrder`
     /// already documents and handles the case where `sessionTopologyOrWarn()` returns `nil` (the
@@ -361,11 +361,11 @@ public struct DisplayTopology: Equatable, Sendable {
     /// `remotePixelsPerPoint` (ADR §2 rule 2).
     ///
     /// Not `max`, not an average, not per display. The reason is the wire, not taste: today
-    /// the server sees exactly one monitor and one raster, synthesised from the desktop size we
-    /// send (`settings.c:1798-1813`, ADR §0c), so a union assembled from displays with
-    /// different scales simply cannot be expressed. Taking the primary's scale keeps the flip
-    /// anchor and the raster in the same space -- the primary is where the two coordinate
-    /// systems share their origin (ADR §4) and it is already the project's definition of "the"
+    /// the server sees exactly one monitor and one raster, synthesised from the desktop size we send (the
+    /// single-monitor branch of `freerdp_settings_enforce_monitor_exists` in `libfreerdp/core/settings.c`,
+    /// ADR §0c), so a union assembled from displays with different scales simply cannot be expressed. Taking
+    /// the primary's scale keeps the flip anchor and the raster in the same space -- the primary is where the
+    /// two coordinate systems share their origin (ADR §4) and it is already the project's definition of "the"
     /// screen (the former `primaryMonitorHeight` doc comment in `RemoteWindowRegistry.swift`, which chose
     /// `NSScreen.screens.first` over `NSScreen.main`).
     ///
@@ -379,14 +379,14 @@ public struct DisplayTopology: Equatable, Sendable {
 
     /// Whether every display shares `rasterScale` (ADR §2 rule 4).
     ///
-    /// When this is `false`, the non-primary displays are being asked for at the primary's
-    /// scale -- a known, deliberate, *unexpressible-otherwise* approximation, not a supported
-    /// configuration. ADR §2 rule 4 pins the handling exactly: **record once, do not degrade,
-    /// do not refuse, do not change behaviour** (M1 is a measurement batch). It also pins who
-    /// records it -- the App-side provider, at topology CONSTRUCTION (once per connect, plus
-    /// once per observer-reported change), because the construction point is unique while
-    /// consumption points are many. This package deliberately exposes only the boolean and logs
-    /// nothing: `Package.swift:21-24` leaves it with neither AppKit nor a logging facility.
+    /// When this is `false`, the non-primary displays are being asked for at the primary's scale --
+    /// a known, deliberate, *unexpressible-otherwise* approximation, not a supported configuration.
+    /// ADR §2 rule 4 pins the handling exactly: **record once, do not degrade, do not refuse, do not
+    /// change behaviour** (M1 is a measurement batch). It also pins who records it -- the App-side
+    /// provider, at topology CONSTRUCTION (once per connect, plus once per observer-reported
+    /// change), because the construction point is unique while consumption points are many. This
+    /// package deliberately exposes only the boolean and logs nothing: the `Pure logic only` comment
+    /// in `Packages/MacdowsCore/Package.swift` leaves it with neither AppKit nor a logging facility.
     public var isUniformScale: Bool {
         displays.allSatisfy { $0.scale.remotePixelsPerPoint == rasterScale }
     }
@@ -472,17 +472,17 @@ public struct DisplayTopology: Equatable, Sendable {
     /// Four parts, each ruled rather than chosen here:
     ///
     /// * **The far EDGES (`maxX`/`maxY`), not the full extent (`width`/`height`).** This is
-    ///   where the negative extension is actually clipped, and it is the load-bearing half of
-    ///   the rule. The server has one monitor pinned at `(0,0)` (`settings.c:1798-1813`), so a
-    ///   display in Windows-negative territory lies outside any desktop we can advertise. ADR
-    ///   §3 rule 4 requires that gap be *recorded* as W4 work and explicitly forbids the
-    ///   alternative of translating the origin to zero, which would trade a visible server-side
-    ///   clamp for an invisible whole-layout offset. ADR fixture F4 asserts the consequence as a
-    ///   number -- a topology whose second display is entirely left-of-and-above the primary
-    ///   yields exactly the same desktop size as having no second display at all. Using the
-    ///   bounding box's `width`/`height` here instead would ask for a raster 2.5x too large in
-    ///   that fixture; `negativeExtensionIsClippedNotAbsorbed` and the ADR table both fail if
-    ///   anyone tries it (verified by mutation, not assumed).
+    ///   where the negative extension is actually clipped, and it is the load-bearing half of the
+    ///   rule. The server has one monitor pinned at `(0,0)` (the single-monitor branch of
+    ///   `freerdp_settings_enforce_monitor_exists` in `libfreerdp/core/settings.c`), so a display in
+    ///   Windows-negative territory lies outside any desktop we can advertise. ADR §3 rule 4 requires
+    ///   that gap be *recorded* as W4 work and explicitly forbids the alternative of translating the
+    ///   origin to zero, which would trade a visible server-side clamp for an invisible whole-layout
+    ///   offset. ADR fixture F4 asserts the consequence as a number -- a topology whose second display
+    ///   is entirely left-of-and-above the primary yields exactly the same desktop size as having no
+    ///   second display at all. Using the bounding box's `width`/`height` here instead would ask for a
+    ///   raster 2.5x too large in that fixture; `negativeExtensionIsClippedNotAbsorbed` and the ADR
+    ///   table both fail if anyone tries it (verified by mutation, not assumed).
     /// * **`max(0, …)` is transcribed from the ADR's formula and is, as written here,
     ///   unreachable -- deliberately kept, and deliberately not claimed as tested.** With
     ///   `init(displays:)` guaranteeing a primary at the mac origin with a positive size, the
@@ -719,10 +719,10 @@ public struct DisplayFlipAnchor: Equatable, Sendable {
 /// The seam between "who knows what the screens are" and "who does geometry with them".
 ///
 /// Declared here, in the pure package, rather than alongside the AppKit collector, so that the
-/// App and `Tools/window-smoke` code against an interface instead of against a concrete
-/// `NSScreen` reader -- and so that anything that needs a topology can be exercised under
-/// `swift test` with `StaticDisplayTopologyProvider` and no display attached, which
-/// `Package.swift:21-24` requires of everything in this target.
+/// App and `Tools/window-smoke` code against an interface instead of against a concrete `NSScreen`
+/// reader -- and so that anything that needs a topology can be exercised under `swift test` with
+/// `StaticDisplayTopologyProvider` and no display attached, which the `Pure logic only` comment in
+/// `Packages/MacdowsCore/Package.swift` requires of everything in this target.
 ///
 /// `@MainActor` is a real constraint, not decoration: ADR §5.A.5 confines every `NSScreen` read
 /// in the project to the single production conformer, which also observes

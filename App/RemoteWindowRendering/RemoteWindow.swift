@@ -1726,7 +1726,7 @@ final class RemoteWindow {
     ///   `.resize`'s true destination is the layer's backing store, and AppKit gives a
     ///   view-backing layer `contentsScale == backingScaleFactor`, so a remote-px raster is
     ///   already upsampled 2x there while `remotePixelsPerPoint` is still 1. That is
-    ///   `DisplayScale.retinaBackingOnly` (`DisplayTopology.swift:104-107`) and it is the
+    ///   `DisplayScale.retinaBackingOnly` (`DisplayTopology.swift`) and it is the
     ///   `backingScaleFactor` factor phase3.md §1 F1 names; the "red today, green on delivery"
     ///   assertion (`docs/plans/phase3.md:130`: an `NSWindow`'s backing-pixel size == its GFX
     ///   `mappedSize`) is the measurement for THIS trigger, not the one below.
@@ -1928,8 +1928,8 @@ private extension CGRect {
     /// WHAT IT CONVERTS, in ADR-0015 §1's vocabulary: **mac pt → mac pt**. `LayerRect` is
     /// already layer-local points (`MacdowsCore.WindowShape.LayerRect`'s own unit note); the
     /// only thing crossed here is the module boundary — `MacdowsCore` is AppKit- and
-    /// CoreGraphics-free by charter (`Packages/MacdowsCore/Package.swift:21-24`, adr/0006 §2),
-    /// so it models this rect with four plain `Double`s and the App target is where they
+    /// CoreGraphics-free by charter (`Packages/MacdowsCore/Package.swift`, "Pure logic", adr/0006
+    /// §2), so it models this rect with four plain `Double`s and the App target is where they
     /// become a `CGRect`. Hence the body is, and must remain, the **identity**: no scale, no
     /// flip, no rounding. ADR-0015 §9's L8 row states the acceptance criterion in exactly
     /// those terms — the mask conversion is the identity at `remotePixelsPerPoint == 1`

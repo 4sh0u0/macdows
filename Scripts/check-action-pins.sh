@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # check-action-pins.sh: check that every `uses:` line of the workflow files names its action by a
 # full commit hash, with the human-readable version in a trailing comment. The rule is written down
-# as one comment in .github/workflows/tier1.yml ("Pinned to commit SHA, not a mutable tag"); until
-# this script nothing checked it by machine.
+# as one comment in .github/workflows/tier1.yml ("Pinned to commit SHA, not a mutable tag"); the
+# "Action pin check" step of that workflow runs this script, bare, after its suite.
 #
 # Usage: Scripts/check-action-pins.sh [FILE...]
 #   no FILE   every *.yml and *.yaml directly under .github/workflows/ of this repository

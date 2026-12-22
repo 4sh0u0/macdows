@@ -35,8 +35,8 @@ import Testing
 // portably on synthetic lines so a wrong helper cannot hide behind a skipped pin.
 
 struct ResizeMarginCensus: Equatable {
-    static let marginX: UInt32 = 0x0000_0080      // WINDOW_ORDER_FIELD_RESIZE_MARGIN_X (window.h:41)
-    static let marginY: UInt32 = 0x0800_0000      // WINDOW_ORDER_FIELD_RESIZE_MARGIN_Y (window.h:42)
+    static let marginX: UInt32 = 0x0000_0080      // WINDOW_ORDER_FIELD_RESIZE_MARGIN_X (`include/freerdp/window.h`)
+    static let marginY: UInt32 = 0x0800_0000      // WINDOW_ORDER_FIELD_RESIZE_MARGIN_Y (`include/freerdp/window.h`)
     static let thickFrame: UInt32 = 0x0004_0000   // WS_THICKFRAME
 
     var creates = 0

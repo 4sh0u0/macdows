@@ -5,10 +5,10 @@ import Testing
 /// W3 route B step 1 (survey `docs/upgrade-gate/2026-09-10-about-offset-offline-survey.md`
 /// §5 (b), §6.2 route B; ADR-0018 §5.1 item 2): rail-probe's WindowCreate / WindowUpdate
 /// lines now also carry the two RAIL client-rectangle anchors --
-/// `WINDOW_STATE_ORDER.clientOffsetX/Y` (gated by
-/// `WINDOW_ORDER_FIELD_CLIENT_AREA_OFFSET`, 0x4000) and `windowClientDeltaX/Y` (gated by
-/// `WINDOW_ORDER_FIELD_WND_CLIENT_DELTA`, 0x8000). Both are **remote px**, signed, read by
-/// `libfreerdp/core/window.c:334-340` and `:395-401` through `Stream_Read_INT32`.
+/// `WINDOW_STATE_ORDER.clientOffsetX/Y` (gated by `WINDOW_ORDER_FIELD_CLIENT_AREA_OFFSET`,
+/// 0x4000) and `windowClientDeltaX/Y` (gated by `WINDOW_ORDER_FIELD_WND_CLIENT_DELTA`,
+/// 0x8000). Both are **remote px**, signed, read by `libfreerdp/core/window.c` (the branches
+/// of `update_read_window_state_order` for those two bits) through `Stream_Read_INT32`.
 ///
 /// MEASUREMENT ONLY. Nothing consumes these values: `macContentRect` and the outbound
 /// `ClientWindowMove` deduction are byte-for-byte unchanged by this step. The point is that the

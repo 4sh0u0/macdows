@@ -16,9 +16,9 @@ import Testing
 // does NOT survive the re-record:
 //   * 190 window orders total: 125 WindowCreate, 65 WindowUpdate.
 //   * CLIENT_AREA_OFFSET (0x4000) rides on 126 of them -- all 125 creates plus one update;
-//     WND_CLIENT_DELTA (0x8000) rides on 127. The two bits are therefore NOT co-present order for
-//     order any more (one update carries the delta without the offset), which is exactly why they
-//     have always been counted independently here: window.c:334 and :395 are separate `if`s.
+//     WND_CLIENT_DELTA (0x8000) rides on 127. The two bits are therefore NOT co-present order for order any more (one
+//     update carries the delta without the offset), which is exactly why they have always been counted independently
+//     here: `update_read_window_state_order` (`libfreerdp/core/window.c`) tests them in separate `if`s.
 //   * VIS_OFFSET (0x1000) rides on 126 -- the same count as CLIENT_AREA_OFFSET, one fewer than
 //     WND_CLIENT_DELTA. The 1x "all three co-present" reading was a property of that session.
 //   * CLIENT_AREA_SIZE (0x10000) still rides on ZERO of them. That is the finding that shapes the
@@ -35,17 +35,17 @@ import Testing
 // portably on synthetic lines so a wrong helper cannot hide behind a skipped pin.
 
 struct ClientRectCensus: Equatable {
-    static let clientAreaOffset: UInt32 = 0x0000_4000 // WINDOW_ORDER_FIELD_CLIENT_AREA_OFFSET (window.h:39)
-    static let wndClientDelta: UInt32 = 0x0000_8000   // WINDOW_ORDER_FIELD_WND_CLIENT_DELTA (window.h:46)
-    static let clientAreaSize: UInt32 = 0x0001_0000   // WINDOW_ORDER_FIELD_CLIENT_AREA_SIZE (window.h:40)
-    static let visOffset: UInt32 = 0x0000_1000        // WINDOW_ORDER_FIELD_VIS_OFFSET (window.h:49)
+    static let clientAreaOffset: UInt32 = 0x0000_4000 // WINDOW_ORDER_FIELD_CLIENT_AREA_OFFSET (`include/freerdp/window.h`)
+    static let wndClientDelta: UInt32 = 0x0000_8000   // WINDOW_ORDER_FIELD_WND_CLIENT_DELTA (`include/freerdp/window.h`)
+    static let clientAreaSize: UInt32 = 0x0001_0000   // WINDOW_ORDER_FIELD_CLIENT_AREA_SIZE (`include/freerdp/window.h`)
+    static let visOffset: UInt32 = 0x0000_1000        // WINDOW_ORDER_FIELD_VIS_OFFSET (`include/freerdp/window.h`)
     static let thickFrame: UInt32 = 0x0004_0000       // WS_THICKFRAME
 
     var orders = 0
     var creates = 0
     var updates = 0
     /// Orders carrying each bit, counted independently -- the two pairs have INDEPENDENT validity
-    /// bits (window.c:334 and :395 are separate `if`s), exactly like `resizeMargin*`'s X/Y pair.
+    /// bits (`update_read_window_state_order` tests them in separate `if`s), exactly like `resizeMargin*`'s X/Y pair.
     var clientAreaOffsetOrders = 0
     var wndClientDeltaOrders = 0
     var visOffsetOrders = 0

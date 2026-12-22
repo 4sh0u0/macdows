@@ -3,45 +3,45 @@ import Foundation
 /// MS-RDPERP `TS_WINDOW_STATE_ORDER` field-presence bits actually used here, verified
 /// against `ThirdParty/FreeRDP/include/freerdp/window.h` and how
 /// `libfreerdp/core/window.c`'s own order parser (`update_read_window_state_order`,
-/// window.c:311-332) gates each sub-field's read on the matching bit.
+/// its per-field `if` branches) gates each sub-field's read on the matching bit.
 private enum WindowOrderField {
-    /// `WINDOW_ORDER_FIELD_OWNER` (window.h:35) — gates `ownerWindowId` (adr/0008 §3).
+    /// `WINDOW_ORDER_FIELD_OWNER` (`include/freerdp/window.h`) — gates `ownerWindowId` (adr/0008 §3).
     static let owner: UInt32 = 0x0000_0002
     static let title: UInt32 = 0x0000_0004
     static let style: UInt32 = 0x0000_0008 // gates BOTH style and extendedStyle together
     static let show: UInt32 = 0x0000_0010
     // 0x0000_0100 is WINDOW_ORDER_FIELD_WND_RECTS, which gates `numWindowRects` (+ the
-    // clip-rect array) at window.c:413-418 — a field this probe/payload never captures.
-    // The one we *do* capture, `numVisibilityRects`, is gated by WINDOW_ORDER_FIELD_
-    // VISIBILITY (0x0000_0200) at window.c:457-462, a completely separate bit. Using
-    // 0x100 here was a real bug (M1 in the W2 review) — it happened to never fire on any
-    // of the six phase05 samples only because every WindowUpdate that ever set
-    // numVisibilityRects in those captures apparently also happened to have bit 0x100
-    // set for unrelated reasons, so the wrong-bit gate still let the value through by
-    // coincidence, not because the bit was correct.
+    // clip-rect array) in `update_read_window_state_order` (`libfreerdp/core/window.c`) — a
+    // field this probe/payload never captures. The one we *do* capture,
+    // `numVisibilityRects`, is gated by WINDOW_ORDER_FIELD_VISIBILITY (0x0000_0200) in that
+    // same function, a completely separate bit. Using 0x100 here was a real bug (M1 in the
+    // W2 review) — it happened to never fire on any of the six phase05 samples only because
+    // every WindowUpdate that ever set numVisibilityRects in those captures apparently also
+    // happened to have bit 0x100 set for unrelated reasons, so the wrong-bit gate still let
+    // the value through by coincidence, not because the bit was correct.
     static let visibility: UInt32 = 0x0000_0200 // numVisibilityRects (+ rect array we don't capture)
     static let size: UInt32 = 0x0000_0400 // windowWidth/windowHeight together
     static let offset: UInt32 = 0x0000_0800 // windowOffsetX/windowOffsetY together
-    /// `WINDOW_ORDER_FIELD_VIS_OFFSET` (window.h:49, 0x00001000) — gates
+    /// `WINDOW_ORDER_FIELD_VIS_OFFSET` (`include/freerdp/window.h`, 0x00001000) — gates
     /// `visibleOffsetX/Y` together (adr/0010 §1). Distinct from `offset` above
     /// (`WINDOW_ORDER_FIELD_WND_OFFSET`, `windowOffsetX/Y`, the window's own origin) — the
     /// two anchors agree only when the window is unoccluded (adr/0010 §0(b)).
     static let visOffset: UInt32 = 0x0000_1000
-    /// `WINDOW_ORDER_FIELD_CLIENT_AREA_OFFSET` (window.h:39, 0x00004000) — gates
-    /// `clientOffsetX/Y` together (window.c:334-340).
+    /// `WINDOW_ORDER_FIELD_CLIENT_AREA_OFFSET` (`include/freerdp/window.h`, 0x00004000) — gates
+    /// `clientOffsetX/Y` together (that bit's branch of `update_read_window_state_order`).
     static let clientAreaOffset: UInt32 = 0x0000_4000
-    /// `WINDOW_ORDER_FIELD_WND_CLIENT_DELTA` (window.h:46, 0x00008000) — gates
-    /// `windowClientDeltaX/Y` together (window.c:395-401). A SEPARATE bit from
-    /// `clientAreaOffset` above: window.c reads the two pairs in two independent `if`s, so a
-    /// merge that gated both on one of them would silently apply the other pair's
+    /// `WINDOW_ORDER_FIELD_WND_CLIENT_DELTA` (`include/freerdp/window.h`, 0x00008000) — gates
+    /// `windowClientDeltaX/Y` together (that bit's branch of `update_read_window_state_order`). A
+    /// SEPARATE bit from `clientAreaOffset` above: window.c reads the two pairs in two independent
+    /// `if`s, so a merge that gated both on one of them would silently apply the other pair's
     /// never-written zero.
     static let wndClientDelta: UInt32 = 0x0000_8000
-    // 0x0001_0000 is WINDOW_ORDER_FIELD_CLIENT_AREA_SIZE, gating `clientAreaWidth/Height`
-    // (window.c:343-350) — deliberately absent here and from `WindowState`: the frozen-corpus
-    // census (`ClientRectCorpusPinTests`) counts that bit on 0 of 202 window orders, against
-    // 142 each for the two above, so the server states the client rectangle's ORIGIN and never
-    // its SIZE. Named in this comment rather than left out entirely so the next reader does not
-    // have to rediscover that the third bit exists and is empty.
+    // 0x0001_0000 is WINDOW_ORDER_FIELD_CLIENT_AREA_SIZE, gating `clientAreaWidth/Height` (that
+    // bit's branch of `update_read_window_state_order`) — deliberately absent here and from
+    // `WindowState`: the frozen-corpus census (`ClientRectCorpusPinTests`) counts that bit on 0
+    // of 202 window orders, against 142 each for the two above, so the server states the client
+    // rectangle's ORIGIN and never its SIZE. Named in this comment rather than left out entirely
+    // so the next reader does not have to rediscover that the third bit exists and is empty.
 }
 
 /// Everything RAIL/RDPGFX order-handling needs to know about one remote window.

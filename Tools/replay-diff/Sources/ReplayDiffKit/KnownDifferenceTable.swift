@@ -66,9 +66,9 @@ public struct KnownDifferenceEntry: Sendable, Equatable, Codable {
     /// regression, for the same reason ``expectedSide`` exists.
     ///
     /// Note what this field does *not* assert. It says the two variants are alternatives of
-    /// one behaviour — a structural claim about the two payload types (`RailEvent.swift:151-160`
-    /// models them as exactly that, the second carrying two extra fields). It does **not**
-    /// assert a cause for which variant a given session gets; see ``cause``.
+    /// one behaviour — a structural claim about the two payload types (`RailEvent`'s
+    /// gfxMapSurface cases model them as exactly that, the second carrying two extra fields).
+    /// It does **not** assert a cause for which variant a given session gets; see ``cause``.
     public let supersedes: String?
 
     /// Keys the ``supersedes`` variant carries that its counterpart structurally cannot.
@@ -272,15 +272,15 @@ public struct KnownDifferenceTable: Sendable, Equatable {
     ///
     /// `supersedes` survives the falsification because it is not a causal claim: it says the
     /// plain and scaled maps are two variants of one behaviour, which is a fact about the two
-    /// payload types (`RailEvent.swift:151-160`). Under round-2's fix it makes the differ
-    /// *compare* the two sets instance-by-instance rather than skip them.
+    /// payload types (`RailEvent`'s gfxMapSurface cases). Under round-2's fix it makes
+    /// the differ *compare* the two sets instance-by-instance rather than skip them.
     public static let preSeeded = KnownDifferenceTable(entries: [
         KnownDifferenceEntry(
             eventName: "GfxMapSurfaceToScaledWindow",
             expectedSide: .candidate,
             supersedes: "GfxMapSurfaceToWindow",
             // Structural, not causal: RDPGFX_MAP_SURFACE_TO_SCALED_WINDOW_PDU is the
-            // plain PDU plus these two fields (RailEvent.swift:151-160).
+            // plain PDU plus these two fields (`RailEvent.gfxMapSurfaceToScaledWindow`).
             newFields: ["targetWidth", "targetHeight"],
             cause: """
                 OBSERVED, MECHANISM OPEN. The six 2026-08-19 phase05 captures contain zero \

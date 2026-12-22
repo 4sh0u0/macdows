@@ -42,14 +42,14 @@ public enum ConnectFailureClass: Equatable, Sendable {
     /// FreeRDP's codes and its own alike.
     public static let bridgeErrorDomain = "Macdows.CRSession"
 
-    /// FreeRDP's CONNECT class shifted into place: `(FREERDP_ERROR_BASE + 2) << 16` with
-    /// `FREERDP_ERROR_BASE == 0` (`include/freerdp/error.h:189`, `:197`, `:298`).
+    /// FreeRDP's CONNECT class shifted into place: `(FREERDP_ERROR_BASE + 2) << 16` with `FREERDP_ERROR_BASE == 0`
+    /// (`include/freerdp/error.h`: `MAKE_FREERDP_ERROR`, `FREERDP_ERROR_BASE`, `FREERDP_ERROR_CONNECT_CLASS`).
     public static let connectErrorClass = 0x0002_0000
 
     /// The CONNECT types that are one failed attempt rather than a refusal (D-B(ii), D-B(iii)).
     ///
-    /// = `ConnectFlow.swift`'s unreachable set {04, 05, 06, 0D, 1D} ∪ {07, 08, 1C}
-    /// (adr/0019 RB-1 D-B(iii)). Names from `include/freerdp/error.h:253-284`:
+    /// = `ConnectFlow.swift`'s unreachable set {04, 05, 06, 0D, 1D} ∪ {07, 08, 1C} (adr/0019 RB-1 D-B(iii)).
+    /// Names from `include/freerdp/error.h`, `ERRCONNECT_PRE_CONNECT_FAILED` to `ERRCONNECT_HYBRID_REQUIRED_BY_SERVER`:
     ///
     ///  - 0x04 `ERRCONNECT_DNS_ERROR`
     ///  - 0x05 `ERRCONNECT_DNS_NAME_NOT_FOUND`
@@ -63,13 +63,13 @@ public enum ConnectFailureClass: Equatable, Sendable {
     public static let transientConnectTypes: Set<Int> = [0x04, 0x05, 0x06, 0x07, 0x08, 0x0D, 0x1C, 0x1D]
 
     /// FreeRDP's ERRINFO class shifted into place: `(FREERDP_ERROR_BASE + 1) << 16`
-    /// (`include/freerdp/error.h:221`), the class a server's Set Error Info PDU leaves as the last
-    /// error.
+    /// (`FREERDP_ERROR_ERRINFO_CLASS` in `include/freerdp/error.h`), the class a
+    /// server's Set Error Info PDU leaves as the last error.
     public static let errinfoErrorClass = 0x0001_0000
 
     /// The ERRINFO codes that are one failed attempt rather than a refusal (owner ruling
     /// 2026-10-07, D-B(iv) reconsidered; the sample was 65537 = `0x10001`, left by a host
-    /// restart). Names from `include/freerdp/error.h:48-49`:
+    /// restart). Names from `include/freerdp/error.h`:
     ///
     ///  - 0x01 `ERRINFO_RPC_INITIATED_DISCONNECT` (a host shutdown or restart, an administrator's
     ///    disconnect)

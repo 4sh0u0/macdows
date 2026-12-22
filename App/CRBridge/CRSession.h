@@ -109,11 +109,11 @@ typedef NS_ENUM(NSInteger, CRDPEventKind) {
 /// consumer can count deferred-protocol evidence separately from genuine converter/store
 /// failures.
 @property (nonatomic, readonly) BOOL iconCached;
-/// NotifyIconCreate/Update only. `NOTIFY_ICON_STATE_ORDER.version` (freerdp/window.h:242),
+/// NotifyIconCreate/Update only. `NOTIFY_ICON_STATE_ORDER.version` (freerdp/window.h),
 /// meaningful only when `notifyIconVersionPresent` is `YES` — the order's
 /// `WINDOW_ORDER_FIELD_NOTIFY_VERSION` (0x8) bit; upstream only parses the field inside that
-/// bit's `if` (libfreerdp/core/window.c:948-954), so a bare 0 here without the flag means
-/// "the order said nothing about the version", never "version 0".
+/// bit's `if` in `update_read_notification_icon_state_order` (libfreerdp/core/window.c), so a bare
+/// 0 here without the flag means "the order said nothing about the version", never "version 0".
 ///
 /// **Observation only (adr/0014 §7)**: nothing in this client's behavior depends on it. It
 /// exists because MS-RDPERP attaches a version precondition to the `NIN_*`/`WM_CONTEXTMENU`
@@ -187,9 +187,9 @@ typedef NS_ENUM(NSInteger, CRDPEventKind) {
 ///
 /// `windowClientDeltaX/Y` below is a SEPARATE field pair behind a SEPARATE bit,
 /// `WINDOW_ORDER_FIELD_WND_CLIENT_DELTA` (0x8000): the client rectangle's offset from the
-/// window's own origin (`offsetX`/`offsetY`). libfreerdp/core/window.c reads the two pairs in
-/// two independent `if`s (:334 and :395), so an order may carry either, both or neither, and a
-/// caller must check each bit separately -- checking one for both reads the other's zero as
+/// window's own origin (`offsetX`/`offsetY`). `update_read_window_state_order` in core/window.c
+/// reads the two pairs in two independent `if`s, so an order may carry either, both or neither,
+/// and a caller must check each bit separately -- checking one for both reads the other's zero as
 /// data. Same fieldFlags-gating caveat as `ownerWindowId`/`visibleOffset*` above: 0 is a
 /// legitimate value once the bit has actually been seen.
 ///
@@ -808,8 +808,8 @@ typedef NS_OPTIONS(NSUInteger, CRClipboardProbeSetup) {
 /// Command-line arguments for the initial `program` launch — MS-RDPERP's Exec order
 /// `RemoteApplicationArguments`, carried via FreeRDP's `RemoteApplicationCmdLine` setting
 /// (the vendored RAIL channel reads that setting itself when it sends the connect-time
-/// Exec order — channels/rail/client/client_rails.c:68-82). Same contract as
-/// `desktopWidth`: set before `-start` (read once by the connect path on T_rdp;
+/// Exec order — `client_rail_server_start_cmd` in channels/rail/client/client_rails.c). Same
+/// contract as `desktopWidth`: set before `-start` (read once by the connect path on T_rdp;
 /// unsynchronized afterwards), or leave nil for no arguments. Windows-side quoting is the
 /// caller's responsibility — this string is passed through verbatim.
 @property (nonatomic, copy, nullable) NSString *programArguments;
@@ -1326,8 +1326,8 @@ typedef NS_ENUM(NSInteger, CRPublishedSurfaceMiss) {
 
 /// adr/0014 §1 (Phase 2 W6's outbound tray-click lane): posts a RAIL ClientNotifyEvent for
 /// one notification-area icon onto the outbound lane -- `RAIL_NOTIFY_EVENT_ORDER
-/// { windowId, notifyIconId, message }` (freerdp/rail.h:433-438), sent via
-/// `RailClientContext.ClientNotifyEvent` (freerdp/client/rail.h:58-59) by
+/// { windowId, notifyIconId, message }` (freerdp/rail.h), sent via
+/// `RailClientContext.ClientNotifyEvent` (`pcRailClientNotifyEvent` in freerdp/client/rail.h) by
 /// `crb_outbound_visitor` when T_rdp drains it, exactly like every other outbound method on
 /// this header. `windowId`/`notifyIconId` are the icon's own wire identity, verbatim from the
 /// `NotifyIconCreate`/`Update` order that introduced it -- a notify event is SELF-ADDRESSED
@@ -1335,10 +1335,10 @@ typedef NS_ENUM(NSInteger, CRPublishedSurfaceMiss) {
 /// focus change of any kind.
 ///
 /// **`message` is `uint32_t`, NOT `uint16_t`.** Its `-sendSysCommand:command:` sibling above
-/// takes a `uint16_t` because `RAIL_SYSCOMMAND_ORDER.command` is UINT16 (rail.h:430); this
-/// wire field is UINT32 (rail.h:437). The two methods are otherwise near-identical, so the
+/// takes a `uint16_t` because `RAIL_SYSCOMMAND_ORDER.command` is UINT16 (freerdp/rail.h); this
+/// wire field is UINT32 (freerdp/rail.h). The two methods are otherwise near-identical, so the
 /// width is called out here rather than left to be rediscovered: a `NIN_*` message
-/// (NIN_SELECT = 0x400, rail.h:145) still fits 16 bits, but nothing about the protocol
+/// (NIN_SELECT = 0x400, freerdp/rail.h) still fits 16 bits, but nothing about the protocol
 /// promises that for future values, and silently narrowing a wire UINT32 is not this
 /// transport's call to make. Constant-agnostic like `-sendSysCommand:command:` -- the caller
 /// (`RemoteWindowRegistry`, via `MacdowsCore.TrayNotifyEvent`) owns which `WM_*`/`NIN_*`
@@ -1422,12 +1422,12 @@ typedef NS_ENUM(NSInteger, CRMouseButton) {
 /// shortcuts is explicitly deferred to Phase 2; this round is a straight passthrough
 /// (matching the W4c task spec's own wording).
 ///
-/// W4c review M4: `CRModifierKeyHelp`/`CRModifierKeyFunction` mirror MRDPView.m:624-631's
-/// own two separate switch cases for `NSEventModifierFlagHelp`/`NSEventModifierFlagFunction`
-/// -- two distinct AppKit bits that both resolve to `RDP_SCANCODE_HELP` on the wire. Kept
-/// as two separate enum cases (not collapsed into one) so this type stays a 1:1 mirror of
-/// `MacdowsCore.ModifierKeySet`, which a caller diffs `NSEvent.modifierFlags` against
-/// before ever constructing one of these.
+/// W4c review M4: `CRModifierKeyHelp`/`CRModifierKeyFunction` mirror `updateFlagState`'s two
+/// separate switch cases in client/Mac/MRDPView.m for
+/// `NSEventModifierFlagHelp`/`NSEventModifierFlagFunction` -- two distinct AppKit bits that
+/// both resolve to `RDP_SCANCODE_HELP` on the wire. Kept as two separate enum cases (not
+/// collapsed into one) so this type stays a 1:1 mirror of `MacdowsCore.ModifierKeySet`, which
+/// a caller diffs `NSEvent.modifierFlags` against before ever constructing one of these.
 typedef NS_ENUM(NSInteger, CRModifierKey) {
     CRModifierKeyCapsLock,
     CRModifierKeyShift,
@@ -1483,11 +1483,11 @@ typedef NS_ENUM(NSInteger, CRModifierKey) {
 /// claim (W4c review M5), which was wrong: `fixKeyCode(DWORD keyCode, unichar keyChar,
 /// enum APPLE_KEYBOARD_TYPE type)`'s `keyChar` parameter does NOT drive the correction --
 /// the only branch of `fixKeyCode()` that's actually live in the vendored source is the
-/// pure `type == APPLE_KEYBOARD_TYPE_ISO` Grave<->Section swap (MRDPView.m:468-476); the
-/// Hungarian branch that reads `keyChar` is `#if 0`'d out entirely (MRDPView.m:448-466),
-/// so `keyChar` there only ever gates "is this call worth making at all" (non-empty
-/// `characters`), never which correction to apply. The ISO gap is closed by keyboard
-/// *type* alone, never by character data -- adr/0011 §2 still adds `characters`/
+/// pure `type == APPLE_KEYBOARD_TYPE_ISO` Grave<->Section swap (`fixKeyCode` in
+/// client/Mac/MRDPView.m); the Hungarian branch that reads `keyChar` is `#if 0`'d out entirely
+/// (the `#if 0` block in `fixKeyCode`), so `keyChar` there only ever gates "is this call worth
+/// making at all" (non-empty `characters`), never which correction to apply. The ISO gap is closed
+/// by keyboard *type* alone, never by character data -- adr/0011 §2 still adds `characters`/
 /// `charactersIgnoringModifiers` to `RemoteWindowInputEvent.keyDown`/`.keyUp`
 /// (App/RemoteWindowRendering/RemoteWindowInput.swift), but that pipeline change's real
 /// third consumer is adr/0011 §3's Cmd-chord recognition, not this ISO correction.

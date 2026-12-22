@@ -398,7 +398,7 @@ final class RemoteWindowContentView: NSView {
     /// both run exactly this, so a claimed Command key reaches the registry in the same shape a
     /// menu-less `keyDown` delivered it in (adr/0022 I-1).
     private func handleKeyDown(_ event: NSEvent) {
-        // W4c review H1: MRDPView.m:513's own keyDown: calls [self flagsChanged:event] as
+        // W4c review H1: MRDPView.m's own keyDown: calls [self flagsChanged:event] as
         // its literal first line, before handling the key itself -- a defensive
         // reconciliation against modifier state that might have drifted out of sync with
         // the last real flagsChanged: this view saw (event coalescing, or this window only
