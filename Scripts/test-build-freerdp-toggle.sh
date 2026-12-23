@@ -14,14 +14,28 @@
 # prerequisite is missing it says SKIP and exits 0; Tier 1 installs ninja-build and its Patch queue
 # validation step fails on a line starting with SKIP. Run it before pushing a build-script change.
 set -euo pipefail
+# Guard only, nothing to clean up: an EXIT trap that reads status 0 before the completion
+# sentinel below is set prints an error and turns that status into 1; after a signal the shell
+# still ends with the signal's status. The two SKIP exits below set it first, so they stay a
+# plain exit 0 for the Tier 1 step that rejects a line starting with SKIP.
+TEST_COMPLETED=0
+guard_on_exit() {
+    local status=$?
+    if [ "$status" -eq 0 ] && [ "$TEST_COMPLETED" -ne 1 ]; then
+        status=1
+        echo "test-build-freerdp-toggle: ERROR read exit status 0 before the suite completed (an unbound variable under bash 3.2, or a signal); exiting 1, except after a signal, where the shell still ends with the signal's status"
+    fi
+    exit "$status"
+}
+trap guard_on_exit EXIT
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 BUILD_FREERDP="${BUILD_FREERDP:-$SCRIPT_DIR/build-freerdp.sh}"
 
 for c in cmake ninja jq shasum git; do
-    if ! command -v "$c" >/dev/null 2>&1; then echo "SKIP: $c not installed (build-freerdp.sh needs it before the hash seam)"; exit 0; fi
+    if ! command -v "$c" >/dev/null 2>&1; then echo "SKIP: $c not installed (build-freerdp.sh needs it before the hash seam)"; TEST_COMPLETED=1; exit 0; fi
 done
-[ -e "$REPO_ROOT/ThirdParty/FreeRDP/.git" ] || { echo "SKIP: ThirdParty/FreeRDP submodule not checked out"; exit 0; }
+[ -e "$REPO_ROOT/ThirdParty/FreeRDP/.git" ] || { echo "SKIP: ThirdParty/FreeRDP submodule not checked out"; TEST_COMPLETED=1; exit 0; }
 
 pass=0; fail=0
 ok()   { pass=$((pass + 1)); echo "  ok   $1"; }
@@ -70,12 +84,17 @@ publish_sites="$(awk '
 if [ "$publish_sites" = "2/2" ]; then ok "exactly two current-publish sites in build-freerdp.sh, each inside a positive publishes_current branch ($publish_sites)"; else bad "current-publish sites guarded/total = $publish_sites (want 2/2)"; fi
 
 # Each of the seven decisions above reports exactly one ok or one bad, and the tally holds that count to
-# EXPECTED_CASES. It sees verdicts only: a condition rewritten to be always true, a SKIP exit (or any other
-# early exit 0 before this point), or the number lowered together with a removed decision all pass unnoticed.
+# EXPECTED_CASES. It sees verdicts only: a condition rewritten to be always true, or the number lowered
+# together with a removed decision, passes unnoticed. An early exit 0 before the sentinel below is caught
+# by the EXIT trap at the top; the two SKIP exits at the top are deliberate, and Tier 1 rejects a SKIP line.
 EXPECTED_CASES=7
 if [ $((pass + fail)) -ne "$EXPECTED_CASES" ]; then
     bad "case tally: $((pass + fail)) cases reported, expected $EXPECTED_CASES -- a case was removed, produced no verdict, or was added"
 fi
 
 echo; echo "$pass passed, $fail failed"
+# Set after the case tally and the summary line. Apart from the two deliberate SKIP exits at the top,
+# which set it themselves, a run that bypasses the tally never reads 1; only the last line below runs
+# after it.
+TEST_COMPLETED=1
 [ "$fail" -eq 0 ]
