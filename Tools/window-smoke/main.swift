@@ -8026,10 +8026,10 @@ final class WindowSmokeDelegate: NSObject, NSApplicationDelegate {
     /// make the deductions invisible ("误差 0" would then be measuring our compensation table, not
     /// the coordinate contract), so the two the registry applies are reported here:
     ///
-    ///  * **`sizeCorrection` = GFX mapped size − accumulated RAIL size** (`RemoteWindowRegistry.
-    ///    swift:1621`), printed together with **the mapped size current at this comparison** --
-    ///    §6.2 requires both, because a deduction derived from mapped size is unreadable without
-    ///    the mapped size it came from.
+    ///  * **`sizeCorrection` = GFX mapped size − accumulated RAIL size**
+    ///    (`RemoteWindowRegistry.sizeCorrection(for:windowId:)`), printed together with
+    ///    **the mapped size current at this comparison** -- §6.2 requires both, because a
+    ///    deduction derived from mapped size is unreadable without the mapped size it came from.
     ///  * **the outbound left-border deduction** (`WindowGeometry.clientWindowMoveLeft`, F6 (a)),
     ///    reported as MEASURED: the Windows-space left this leg asked for, minus the `left` the
     ///    send path actually put on the wire. Deriving it from the observed send rather than

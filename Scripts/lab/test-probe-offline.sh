@@ -7,11 +7,11 @@
 # test-relay-offline.sh: real probe.command in a mktemp sandbox at the real depth, PATH shims
 # for `nc` (records argv, exit code from LABTEST_NC_MODE; opens no socket) and `osascript`
 # (must never be reached), HOME redirected to a sandbox host.env carrying an RFC 5737 address,
-# TERM_PROGRAM cleared. One mutation proof (gate bypassed) keeps the refusal pin honest.
+# TERM_PROGRAM cleared. Mutation proofs (gate bypassed, nc argv changed) keep the pins honest.
 #
-# Exit: 0 if every case passed, 1 otherwise. An exit status of 0 read by the EXIT trap before
-# the suite completed (an unbound variable under bash 3.2, an early `exit 0`) is turned into 1;
-# after SIGTERM the trap prints the same error and the shell still ends with status 143.
+# Exit: 0 if every case passed, 1 otherwise. An exit status of 0 read by the EXIT trap before the
+# suite completed (an unbound variable under bash 3.2, an early top-level `exit 0`) is turned
+# into 1; after SIGTERM the trap prints the same error and the shell still ends with status 143.
 set -uo pipefail
 
 LAB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -59,7 +59,7 @@ cp "$REPO_ROOT/Scripts/lib.sh" "$SBROOT/Scripts/lib.sh" || exit 1
 # (case 0 pins that explicitly).
 
 # Census of the sandbox's TRACKED tree (names + contents), taken once after construction; the
-# mutation proof writes its `labtest-mutant-*` copy there on purpose, hence the exclusion.
+# mutation proofs write their `labtest-mutant-*` copies there on purpose, hence the exclusion.
 snapshot_tracked() {
 	(
 		cd "$SBLAB" || exit 1

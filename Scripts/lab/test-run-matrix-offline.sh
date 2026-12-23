@@ -41,9 +41,9 @@
 # against the broken code pins nothing, and two of this suite's cases were exactly that until
 # review measured it. See mutate_delete_block.
 #
-# Exit: 0 if every case passed, 1 otherwise. An exit status of 0 read by the EXIT trap before
-# the suite completed (an unbound variable under bash 3.2, an early `exit 0`) is turned into 1;
-# after SIGTERM the trap prints the same error and the shell still ends with status 143.
+# Exit: 0 if every case passed, 1 otherwise. An exit status of 0 read by the EXIT trap before the
+# suite completed (an unbound variable under bash 3.2, an early top-level `exit 0`) is turned
+# into 1; after SIGTERM the trap prints the same error and the shell still ends with status 143.
 set -uo pipefail
 
 LAB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -61,7 +61,7 @@ fail() { printf 'FAIL  %s\n' "$*"; FAILURES=$((FAILURES + 1)); }
 note() { printf '        %s\n' "$*"; }
 
 SB="$(mktemp -d "${TMPDIR:-/tmp}/macdows-matrix-offline.XXXXXX")" || exit 1
-# Set to 1 at the very end of the suite, after the count checks; the EXIT trap reads it.
+# Set to 1 just after the count checks near the end, before the summary; the EXIT trap reads it.
 TEST_COMPLETED=0
 # shellcheck disable=SC2329,SC2317  # invoked by the EXIT trap below (0.11 emits SC2329, older CI shellcheck emits SC2317 for the same indirect-invocation shape)
 cleanup() {
