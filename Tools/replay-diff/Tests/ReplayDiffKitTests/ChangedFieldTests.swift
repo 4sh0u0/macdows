@@ -99,6 +99,65 @@ struct ChangedFieldTests {
         #expect(difference.candidateValue == "12")
     }
 
+    /// The detail of a one-sided field names the side that carries it, so a field the
+    /// candidate grew and a field the baseline had read apart in a report.
+    @Test("a field present on the candidate side only says so in its detail")
+    func candidateOnlyFieldNamesTheCandidateSide() throws {
+        let mutated = CaptureFixture.addingNumber(
+            CaptureFixture.baseline,
+            on: .windowCreate,
+            key: "visibleOffsetX",
+            value: 12
+        )
+
+        let report = SemanticDiffer().diff(
+            baseline: CaptureFixture.baselineStream(),
+            candidate: CaptureFixture.stream(mutated, label: "grew-visibleOffsetX")
+        )
+        #expect(report.differences.count == 1, "unexpected: \(report.differences)")
+        let difference = try #require(report.differences.first)
+        #expect(difference.diffClass == .fieldPresenceChanged)
+        #expect(difference.detail == "field present on the candidate side only")
+    }
+
+    @Test("a field present on the baseline side only says so in its detail")
+    func baselineOnlyFieldNamesTheBaselineSide() throws {
+        let mutated = CaptureFixture.addingNumber(
+            CaptureFixture.baseline,
+            on: .windowCreate,
+            key: "visibleOffsetX",
+            value: 12
+        )
+
+        let report = SemanticDiffer().diff(
+            baseline: CaptureFixture.stream(mutated, label: "had-visibleOffsetX"),
+            candidate: CaptureFixture.baselineStream()
+        )
+        #expect(report.differences.count == 1, "unexpected: \(report.differences)")
+        let difference = try #require(report.differences.first)
+        #expect(difference.diffClass == .fieldPresenceChanged)
+        #expect(difference.field == "visibleOffsetX")
+        #expect(difference.baselineValue == "12")
+        #expect(difference.candidateValue == "<absent>")
+        #expect(difference.detail == "field present on the baseline side only")
+    }
+
+    @Test("a changed value carries no detail")
+    func changedValueCarriesNoDetail() throws {
+        let mutated = CaptureFixture.changingNumber(
+            CaptureFixture.baseline, on: .windowCreate, key: "windowWidth", to: 900
+        )
+
+        let report = SemanticDiffer().diff(
+            baseline: CaptureFixture.baselineStream(),
+            candidate: CaptureFixture.stream(mutated, label: "changed-width")
+        )
+        #expect(report.differences.count == 1, "unexpected: \(report.differences)")
+        let difference = try #require(report.differences.first)
+        #expect(difference.diffClass == .fieldValueChanged)
+        #expect(difference.detail.isEmpty)
+    }
+
     /// A change inside a redacted field is still detected, and its value still never
     /// printed. Project red line: this tool's output becomes a drill evidence artifact.
     @Test("a redacted field's change is reported without disclosing either value")

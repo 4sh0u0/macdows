@@ -200,4 +200,46 @@ struct LaneOrderTests {
         #expect(report.notes.contains { $0.contains("2 matched position(s) across lanes") })
         #expect(report.notes.contains { $0.contains("0 within a lane") })
     }
+
+    /// The values of a cross-lane finding are the two matched-position ranks, and its lines
+    /// are the moved event's own lines, so a report says where the event was and where it went.
+    @Test("a cross-lane order finding carries both matched positions and both lines")
+    func crossLaneFindingCarriesPositionsAndLines() throws {
+        let moved = CaptureFixture.moving(CaptureFixture.baseline, .gfxMapSurfaceToWindow, toIndex: 0)
+        let report = SemanticDiffer().diff(
+            baseline: CaptureFixture.baselineStream(),
+            candidate: CaptureFixture.stream(moved, label: "moved")
+        )
+        #expect(report.differences.count == 1, "unexpected: \(report.differences)")
+        let difference = try #require(report.differences.first)
+        #expect(difference.eventName == "GfxMapSurfaceToWindow")
+        #expect(difference.baselineValue == "matched position 4")
+        #expect(difference.candidateValue == "matched position 0")
+        #expect(difference.baselineLine == 5)
+        #expect(difference.candidateLine == 1)
+        #expect(difference.detail == "moved 4 matched position(s) across lanes, tolerance is 2")
+    }
+
+    /// The values of a within-lane finding are the two ranks inside that lane, named by the lane.
+    @Test("a within-lane order finding carries both lane positions and both lines")
+    func withinLaneFindingCarriesPositionsAndLines() throws {
+        let inverted = CaptureFixture.moving(
+            CaptureFixture.mainLaneOnly,
+            index: CaptureFixture.MainLaneLine.windowCreate.rawValue,
+            toIndex: CaptureFixture.MainLaneLine.monitoredDesktop.rawValue
+        )
+        let report = SemanticDiffer().diff(
+            baseline: CaptureFixture.stream(CaptureFixture.mainLaneOnly, label: "main-lane"),
+            candidate: CaptureFixture.stream(inverted, label: "main-lane-inverted")
+        )
+        let order = report.differences.filter { $0.diffClass == .eventOrderChanged }
+        #expect(order.count == 3, "unexpected: \(report.differences)")
+        let moved = try #require(order.first(where: { $0.eventName == "WindowCreate" }))
+        #expect(moved.baselineValue == "main-lane position 2")
+        #expect(moved.candidateValue == "main-lane position 4")
+        #expect(moved.baselineLine == 3)
+        #expect(moved.candidateLine == 5)
+        #expect(moved.detail == "moved 2 position(s) WITHIN the `main` producer lane"
+            + " (one thread, so its order is causal); lane tolerance is 0")
+    }
 }

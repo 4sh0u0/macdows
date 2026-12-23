@@ -130,4 +130,65 @@ struct CreationOrderedIdentityTests {
                 "title anchors the shell, the late pool holds only the map's handle: \(report.differences.map(\.detail))")
         #expect(!report.notes.contains { $0.hasPrefix("CASCADE RISK") })
     }
+
+    /// A titled window takes no creation ordinal: the guard of the WindowCreate prescan skips a
+    /// handle that has a title. So a titled window that only the baseline opens, ahead of an
+    /// untitled window of the same payload class, must leave that untitled window's ordinal alone.
+    @Test("a one-sided titled window does not shift the untitled creation ordinals of its class")
+    func titledWindowTakesNoCreationOrdinal() throws {
+        let a: UInt32 = 197_612, b: UInt32 = 983_208, titled: UInt32 = 65_548
+        let report = SemanticDiffer().diff(
+            baseline: TitleAnchoredIdentityTests.stream(
+                [TitleAnchoredIdentityTests.windowCreate(tMs: 5, id: titled, title: "Solo"),
+                 Self.create(10, a), TitleAnchoredIdentityTests.windowIcon(tMs: 11, id: a)],
+                label: "titled-first"),
+            candidate: TitleAnchoredIdentityTests.stream(
+                [Self.create(10, b), TitleAnchoredIdentityTests.windowIcon(tMs: 11, id: b)],
+                label: "untitled-only")
+        )
+        #expect(report.differences.count == 1, "only the titled window differs: \(report.differences.map(\.detail))")
+        let only = try #require(report.differences.first)
+        #expect(only.diffClass == .eventCountChanged)
+        #expect(only.eventName == "WindowCreate")
+        #expect(only.detail == "identity windowId=\"window@Solo\"")
+        #expect(!report.notes.contains { $0.hasPrefix("CASCADE RISK") })
+    }
+
+    /// The same guard skips a constant handle: a WindowCreate for the null handle 0, which only the
+    /// baseline carries, renders as `window#none` and must not take the untitled window's ordinal.
+    @Test("a one-sided WindowCreate for the null handle does not shift the untitled creation ordinals")
+    func nullHandleTakesNoCreationOrdinal() throws {
+        let a: UInt32 = 197_612, b: UInt32 = 983_208
+        let report = SemanticDiffer().diff(
+            baseline: TitleAnchoredIdentityTests.stream(
+                [Self.create(5, 0), Self.create(10, a), TitleAnchoredIdentityTests.windowIcon(tMs: 11, id: a)],
+                label: "null-first"),
+            candidate: TitleAnchoredIdentityTests.stream(
+                [Self.create(10, b), TitleAnchoredIdentityTests.windowIcon(tMs: 11, id: b)],
+                label: "untitled-only")
+        )
+        #expect(report.differences.count == 1, "only the null create differs: \(report.differences.map(\.detail))")
+        let only = try #require(report.differences.first)
+        #expect(only.diffClass == .eventCountChanged)
+        #expect(only.eventName == "WindowCreate")
+        #expect(only.detail == "identity windowId=\"window#none\"")
+        #expect(!report.notes.contains { $0.hasPrefix("CASCADE RISK") })
+    }
+
+    /// The cascade note counts the `surface` namespace too, not only `window`: with the input of
+    /// `lateHandleDoesNotShiftCreatedOrdinals`, the baseline-only map also carries the one surface
+    /// handle, so the `surface` count goes from 1 to 0 and an un-anchored note names that namespace.
+    @Test("a one-sided surface handle raises the un-anchored cascade note for its own namespace")
+    func surfaceHandleCountChangeRaisesItsOwnNote() {
+        let a: UInt32 = 197_612, z: UInt32 = 655_360
+        let created = [Self.create(10, a), TitleAnchoredIdentityTests.windowIcon(tMs: 11, id: a)]
+        let report = SemanticDiffer().diff(
+            baseline: TitleAnchoredIdentityTests.stream(
+                [Self.gfxMap(tMs: 5, surface: 1, window: z)] + created, label: "with-late"),
+            candidate: TitleAnchoredIdentityTests.stream(created, label: "without-late")
+        )
+        let expected = "CASCADE RISK: the candidate has 0 distinct un-anchored `surface` handle(s)"
+            + " against the baseline's 1."
+        #expect(report.notes.contains { $0.hasPrefix(expected) }, "notes: \(report.notes)")
+    }
 }

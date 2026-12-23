@@ -118,6 +118,54 @@ struct LaneAllowListTests {
         #"{"t_ms":50,"tid":"0x1f6be3540","ev":"PostDisconnect"}"#,
     ]
 
+    // MARK: - An unmodelled Gfx-prefixed name, through the differ
+
+    /// `isModelled` has to reach the lane decision inside the differ, not only the direct
+    /// `EventLane.lane` calls above: a `Gfx`-prefixed name MacdowsCore does not model must
+    /// resolve to `ambiguous` there too, so a swap of two of them is held to the global
+    /// tolerance alone (one position here, inside the default of two).
+    @Test("swapping two unmodelled Gfx-prefixed events manufactures no within-lane finding")
+    func unmodelledGfxNamesAreExemptFromTheLaneCheck() {
+        let baseline = CaptureFixture.stream(Self.aroundPair(Self.unmodelledGfxPair), label: "unmodelled-gfx")
+        #expect(baseline.unmodelledEventNames == ["GfxFutureProbeA", "GfxFutureProbeB"])
+        let report = SemanticDiffer().diff(
+            baseline: baseline,
+            candidate: CaptureFixture.stream(
+                Self.aroundPair(Array(Self.unmodelledGfxPair.reversed())),
+                label: "unmodelled-gfx-swapped"
+            )
+        )
+        #expect(report.differences.isEmpty, "unexpected: \(report.differences)")
+    }
+
+    /// The counterfactual: the same swap of the two modelled caps events, which ride the
+    /// `gfx` lane, IS reported, once for each of the two, within that lane.
+    @Test("the same swap of two modelled gfx-lane events IS reported")
+    func sameSwapOfModelledGfxEventsIsReported() {
+        let caps = CapsInstrumentationTests.capsLines
+        let report = SemanticDiffer().diff(
+            baseline: CaptureFixture.stream(Self.aroundPair(caps), label: "caps"),
+            candidate: CaptureFixture.stream(Self.aroundPair(Array(caps.reversed())), label: "caps-swapped")
+        )
+        let order = report.differences.filter { $0.diffClass == .eventOrderChanged }
+        #expect(report.differences.count == 2, "unexpected: \(report.differences)")
+        #expect(order.count == 2, "unexpected: \(report.differences)")
+        #expect(order.allSatisfy { $0.detail.contains("WITHIN the `gfx` producer lane") })
+    }
+
+    /// Two `Gfx`-prefixed names MacdowsCore does not model, so both decode as `.unknown`.
+    static let unmodelledGfxPair: [String] = [
+        #"{"t_ms":10,"tid":"0x2f6be3540","ev":"GfxFutureProbeA","n":1}"#,
+        #"{"t_ms":11,"tid":"0x2f6be3540","ev":"GfxFutureProbeB","n":2}"#,
+    ]
+
+    /// `PreConnect`, then the given lines in the given order, then `PostDisconnect`.
+    static func aroundPair(_ pair: [String]) -> [String] {
+        [#"{"t_ms":0,"tid":"0x1f6be3540","ev":"PreConnect"}"#]
+            + pair
+            + [#"{"t_ms":50,"tid":"0x1f6be3540","ev":"PostDisconnect"}"#]
+    }
+
     // MARK: - Minimal well-formed line per allow-listed name
 
     /// One line per allow-listed `ev`, carrying exactly the fields `RailEvent`'s payload
