@@ -11,11 +11,11 @@ import Testing
 //   1. crdpq.h -- the four fields exist, are INT32 (not UINT32: a negative windowClientDelta is the
 //      ordinary case), and the size assert moved with them.
 //   2. CRSession.mm -- each PAIR is copied behind its OWN validity bit, in two separate `if`s.
-//      Collapsing them into one gate, or dropping the gate entirely, is the predicted bug: window.c
-//      reads the two pairs independently (:334, :395), so one gate covering both silently publishes
-//      whichever pair the order never carried as if the server had sent it. Nothing else in this
-//      repo can catch that -- CRBridge has no test bundle, and a live run would only show it as
-//      plausible-looking zeros.
+//      Collapsing them into one gate, or dropping the gate entirely, is the predicted bug:
+//      `update_read_window_state_order` (`libfreerdp/core/window.c`) tests the two pairs in
+//      separate `if`s, so one gate covering both silently publishes whichever pair the order never
+//      carried as if the server had sent it. Nothing else in this repo can catch that --
+//      CRBridge has no test bundle, and a live run would only show it as plausible-looking zeros.
 //   3. CRSession.h -- the four properties are declared readonly on CRDPEvent (window-smoke's only
 //      access route).
 //   4. window-smoke -- the `[client-rect]` line's exact shape, its per-group bit gating, and its

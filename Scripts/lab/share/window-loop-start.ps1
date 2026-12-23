@@ -10,13 +10,13 @@
     does four things inside it and then gets out of the way.
 
     1. STAGE. window-loop.ps1 and window-rects-probe.ps1 are copied from the redirected drive
-       into the account's own lab directory (the one stage.ps1:5-6 already owns and creates).
+       into the account's own lab directory (stage.ps1 already owns and creates macdows-lab).
        The redirected drive belongs to the CONNECTION -- the relay mounts it with /drive:lab --
        so it is gone the moment xfreerdp exits, which is exactly when the loop's value begins.
        A loop started by UNC path would probably survive (PowerShell parses a -File script
        before running it), but "probably" is not a thing to hang a lane on, and the loop must
        dot-source the probe LATER, long after the drive is gone. Staging both files removes the
-       question. It is also the pattern stage.ps1:15 already uses for tray-driver.ps1.
+       question. It is also the pattern stage.ps1 already uses for tray-driver.ps1 (its Copy-Item).
     2. CLEAR. The previous run's sentinel and samples file are removed, so a stale sentinel
        cannot stop the new loop at its first tick and an old samples file cannot be collected as
        if it were this batch's.
@@ -31,8 +31,8 @@
        connection; two files in the account's own lab directory do not, they catch whatever the
        child says on its way down, and they put this launch back into the shape of the one
        precedent in this repo that has actually run on the host
-       (tsallowlist-matrix-verify.ps1:817-823) -- redirection is also what makes PS 5.1 take the
-       CreateProcess path rather than ShellExecuteEx.
+       (Invoke-MatrixVerify's launch in tsallowlist-matrix-verify.ps1) -- redirection is also what
+       makes PS 5.1 take the CreateProcess path rather than ShellExecuteEx.
     4. LIVENESS, then MARK. A process handle says the launch CALL returned; it does not say the
        child ever began executing window-loop.ps1. So the launcher waits, at most
        LoopStartHeadWaitMs and polling every LoopStartHeadPollMs, for the sampler's own

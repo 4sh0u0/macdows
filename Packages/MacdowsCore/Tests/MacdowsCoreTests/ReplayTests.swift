@@ -70,7 +70,7 @@ struct ReplayTests {
     // satisfy (protocol facts and scenario contracts — s2's zero-GFX legacy path, s4's
     // bad-path error shape, s1's "a GFX session settles at least one binding", s3's "the
     // scenario launches exactly two apps" — each stated by the scenario definition table in
-    // samples/phase05-rail-events-2026-09-21-2x/README.md:9-15, the in-repo authority this
+    // samples/phase05-rail-events-2026-09-21-2x/README.md (its `File | Scenario` table), the in-repo authority this
     // classification is read off of, not reverse-engineered from the data) are UNCONDITIONAL: they are exactly the signals
     // the upgrade gate exists to catch on a candidate, and the drill evidence
     // (.build/upgrade-gate/2026-09-drill-01-live/replay.log + laneA-candidate-run.log)

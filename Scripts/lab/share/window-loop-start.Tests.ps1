@@ -485,9 +485,9 @@ Test-Case 'the script takes exactly the three documented parameters' {
 }
 
 Test-Case 'the loop is launched in the precedent shape: hidden, -PassThru, both streams redirected' {
-    # gate r1 B1(2) / m7. tsallowlist-matrix-verify.ps1:817-823 is the one launch in this repo
-    # that has run on the host, and it carries both redirects. Redirection is also what makes
-    # PS 5.1 take the CreateProcess path instead of ShellExecuteEx, which is the difference
+    # gate r1 B1(2) / m7. Invoke-MatrixVerify in tsallowlist-matrix-verify.ps1 holds the one launch in
+    # this repo that has run on the host, and it carries both redirects. Redirection is also what
+    # makes PS 5.1 take the CreateProcess path instead of ShellExecuteEx, which is the difference
     # between a child whose startup errors land in a file and one whose refusal is invisible.
     Assert-Match 'Start-Process\s+-FilePath\s+\$psExe\s+-ArgumentList\s+\$argList\s+-PassThru\s+-WindowStyle\s+Hidden\s+`?\s*-RedirectStandardOutput\s+\$stdoutPath\s+-RedirectStandardError\s+\$stderrPath' $script:SubjectCode
     # The CALL shape, not the name: the guard below the launch names Start-Process in its own
