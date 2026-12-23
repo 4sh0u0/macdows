@@ -595,6 +595,37 @@ struct DisplayTopologyTests {
         ) == nil)
     }
 
+    /// The four finiteness checks of `isUsable` that no row of `DisplayTopologyFixtures.invalid`
+    /// isolates: each rejected layout differs from an accepted one in exactly one value, and that
+    /// value passes every other guard of `init(displays:)`. Each verdict is read into a `Bool`
+    /// before `#expect`, so a regression fails the expectation instead of formatting a topology
+    /// whose `description` would convert a non-finite coordinate to `Int`.
+    @Test("a non-finite origin y, height or scale ratio is rejected even where no other guard would catch it")
+    func nonFiniteValuesOnlyTheFinitenessChecksCatchAreRejected() {
+        let primary = DisplayTopologyFixtures.display(x: 0, y: 0, width: 1920, height: 1080, isPrimary: true)
+        let secondary = DisplayTopologyFixtures.display(x: 1920, y: 0, width: 1920, height: 1080)
+        let nanYSecondary = DisplayTopologyFixtures.display(x: 1920, y: .nan, width: 1920, height: 1080)
+        let infiniteHeightPrimary = DisplayTopologyFixtures.display(
+            x: 0, y: 0, width: 1920, height: .infinity, isPrimary: true)
+        let infiniteRemotePrimary = DisplayTopologyFixtures.display(
+            x: 0, y: 0, width: 1920, height: 1080,
+            scale: DisplayScale(remotePixelsPerPoint: .infinity, backingPixelsPerPoint: 1), isPrimary: true)
+        let infiniteBackingPrimary = DisplayTopologyFixtures.display(
+            x: 0, y: 0, width: 1920, height: 1080,
+            scale: DisplayScale(remotePixelsPerPoint: 1, backingPixelsPerPoint: .infinity), isPrimary: true)
+
+        let nanYRejected = DisplayTopology(displays: [primary, nanYSecondary]) == nil
+        let infiniteHeightRejected = DisplayTopology(displays: [infiniteHeightPrimary]) == nil
+        let infiniteRemoteRejected = DisplayTopology(displays: [infiniteRemotePrimary]) == nil
+        let infiniteBackingRejected = DisplayTopology(displays: [infiniteBackingPrimary]) == nil
+        #expect(nanYRejected)
+        #expect(infiniteHeightRejected)
+        #expect(infiniteRemoteRejected)
+        #expect(infiniteBackingRejected)
+        #expect(DisplayTopology(displays: [primary, secondary]) != nil)
+        #expect(DisplayTopology(displays: [primary]) != nil)
+    }
+
     /// The `nil` case is a real state, not merely a defensive one:
     /// `RemoteWindowRegistry.swift`'s `handleWindowOrder` already declines to position windows when
     /// `sessionTopologyOrWarn()` returns `nil` (the topology frozen at connect is `nil`). This asserts the replacement guard has the same shape --

@@ -655,6 +655,16 @@ struct WindowGeometryTests {
             local: 913, lastReported: 917, rasterScale: 2) == 913)
     }
 
+    /// A positive-infinite `rasterScale` is tolerance 0 too, and it is the one input that tells the
+    /// `isFinite` half of the tolerance condition apart: NaN and 0 already fail `rasterScale >= 1`.
+    @Test("rule R never snaps at an infinite rasterScale, one pixel off or thousands")
+    func ruleRNeverSnapsAtAnInfiniteRasterScale() {
+        #expect(WindowGeometry.snapToLastReportedDimension(
+            local: 918, lastReported: 917, rasterScale: .infinity) == 918)
+        #expect(WindowGeometry.snapToLastReportedDimension(
+            local: 5000, lastReported: 917, rasterScale: .infinity) == 5000)
+    }
+
     /// Width and height are snapped INDEPENDENTLY -- a leg that genuinely resized one axis while
     /// the other only lost a half point must keep the real change on the axis that has one.
     ///
