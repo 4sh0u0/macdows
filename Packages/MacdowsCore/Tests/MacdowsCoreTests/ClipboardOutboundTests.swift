@@ -322,6 +322,41 @@ struct ClipboardAnnounceTests {
             #expect(session.counters.count(reason) == 0)
         }
     }
+
+    @Test("rule 2 through a session: the ownership given at creation decides, its marker included")
+    func sessionTakesCallersMarker() {
+        let marker = "dev.fixture.session-marker"
+        var session = ClipboardSession(policy: F.bidirectional,
+                                       ownership: PasteboardOwnership(markerType: marker))
+        #expect(session.ownership.markerType == marker)
+        _ = session.clipboardReady(snapshot: F.snapshot(30, []))
+        #expect(session.pasteboardChanged(snapshot: F.snapshot(31, [F.text, marker]))
+                == .skip(.remoteMarker))
+        #expect(session.pasteboardChanged(snapshot: F.snapshot(32, [F.text, F.marker]))
+                == .announce(.unicodeText))
+    }
+
+    @Test("rule 2 through a session: an own write recorded before creation carries into it")
+    func sessionTakesCallersOwnWrite() {
+        var ownership = PasteboardOwnership()
+        ownership.recordOwnWrite(changeCount: 70)
+        var session = ClipboardSession(policy: F.bidirectional, ownership: ownership)
+        #expect(session.ownership.lastOwnWriteChangeCount == 70)
+        _ = session.clipboardReady(snapshot: F.snapshot(69, []))
+        #expect(session.pasteboardChanged(snapshot: F.snapshot(70, [F.text])) == .skip(.ownWrite))
+        #expect(session.pasteboardChanged(snapshot: F.snapshot(71, [F.text]))
+                == .announce(.unicodeText))
+    }
+
+    @Test("rule 2 through a session: a session made without an ownership uses the default marker")
+    func sessionWithoutOwnershipUsesDefaultMarker() {
+        var session = ClipboardSession(policy: F.bidirectional)
+        #expect(session.ownership.markerType == PasteboardOwnership.defaultMarkerType)
+        #expect(session.ownership.lastOwnWriteChangeCount == nil)
+        _ = session.clipboardReady(snapshot: F.snapshot(120, []))
+        #expect(session.pasteboardChanged(snapshot: F.snapshot(121, [F.text, F.marker]))
+                == .skip(.remoteMarker))
+    }
 }
 
 /// S2 (b), v3 patch (gate r1, I-1): the session itself remembers the change count it judged

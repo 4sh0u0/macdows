@@ -752,9 +752,10 @@ public struct SemanticDiffer: Sendable {
     /// capture: windows that existed before the probe attached, notify-icon owners — get the late
     /// pool `window?#k` in `canonicalized` instead, so they cannot shift the created windows'
     /// positions (§4.3 / §7.2). **First WindowCreate wins** for HWND reuse (a handle destroyed
-    /// and re-created within one capture keeps its first position; the `ordinals[raw] == nil`
-    /// guard is what makes that so, and without it the second create would collide with the
-    /// next new handle — `hwndReuseKeepsTheFirstCreationOrdinal` pins it), the same trade-off
+    /// and re-created within one capture keeps its first position; the `identities[raw] == nil`
+    /// guard is what makes that so: without it every re-create would take a fresh ordinal in the
+    /// re-create's payload class, moving the handle and every class-mate created after the
+    /// re-create), the same trade-off
     /// the title map makes. Keyed on the literal `windowId` for the same reason the title map is
     /// (F10): the creation belongs to the window, never to a referrer. Unlike the title map this
     /// one IS event-name keyed, deliberately: a title is a field that may ride on either

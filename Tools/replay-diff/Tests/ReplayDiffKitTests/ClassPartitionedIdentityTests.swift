@@ -11,7 +11,7 @@ import Testing
 /// of the key. An extra or missing window therefore shifts only its own class's members, never
 /// the whole untitled population; the residual is the within-class shift, pinned by
 /// `TitleAnchoredIdentityTests.untitledResidualCascades`. Components are decimal integers and the
-/// separators (`+`, `x`, `#`) are outside the integer alphabet, so — like `window#k`, `window?#k`
+/// separators (`+`, `x`, `#`) are outside the integer alphabet, so — like `window?#k`
 /// and the constants — the shape collides with no title token (`window@…`, which escapes `#`).
 @Suite("untitled anchoring step 3: untitled windows are keyed by payload class, ordinal within the class")
 struct ClassPartitionedIdentityTests {

@@ -106,4 +106,32 @@ struct ModifierKeyTrackerTests {
         // produce nothing further, not a spurious re-release.
         #expect(ModifierKeyTracker.transitions(from: [], to: []).isEmpty)
     }
+
+    @Test("releaseAll on every key held lists each key once, in the declared allKeys order")
+    func releaseAllListsEveryKeyInFixedOrder() {
+        // Input and expectation are both spelled out key by key, independently of allKeys,
+        // so a key dropped from allKeys or two keys swapped in it shows up here.
+        let everyKey: ModifierKeySet = [
+            .capsLock, .shift, .control, .option, .command, .numericPad, .help, .function,
+        ]
+        let expectedOrder: [ModifierKeySet] = [
+            .capsLock, .shift, .control, .option, .command, .numericPad, .help, .function,
+        ]
+        let released = ModifierKeyTracker.releaseAll(everyKey)
+        #expect(released.map(\.key) == expectedOrder)
+        #expect(released.allSatisfy { $0.down == false })
+    }
+
+    @Test("control, option and numericPad changing together are reported in allKeys order")
+    func controlOptionAndNumericPadDiffInFixedOrder() {
+        let previous: ModifierKeySet = [.option]
+        let current: ModifierKeySet = [.control, .numericPad]
+
+        let transitions = ModifierKeyTracker.transitions(from: previous, to: current)
+        #expect(transitions == [
+            .init(key: .control, down: true),
+            .init(key: .option, down: false),
+            .init(key: .numericPad, down: true),
+        ])
+    }
 }

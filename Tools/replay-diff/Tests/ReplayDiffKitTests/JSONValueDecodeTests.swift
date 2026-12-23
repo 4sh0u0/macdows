@@ -40,4 +40,12 @@ struct JSONValueDecodeTests {
         #expect(throws: (any Error).self) { try JSONValue.decodeObject(from: Data("[1,2]".utf8)) }
         #expect(throws: (any Error).self) { try JSONValue.decodeObject(from: Data("5".utf8)) }
     }
+
+    @Test("a bool renders as a bare true or false, alone and inside an array")
+    func boolRendersAsBareWord() throws {
+        #expect(JSONValue.bool(true).displayString == "true")
+        #expect(JSONValue.bool(false).displayString == "false")
+        let fields = try JSONValue.decodeObject(from: Data(#"{"k":[false,true]}"#.utf8))
+        #expect(fields["k"]?.displayString == "[false,true]")
+    }
 }
