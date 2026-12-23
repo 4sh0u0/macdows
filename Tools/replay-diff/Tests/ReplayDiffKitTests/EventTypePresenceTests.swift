@@ -392,4 +392,66 @@ struct EventTypePresenceTests {
         })
         #expect(report.hasRegressions)
     }
+
+    // MARK: - Where a whole-type finding points, and which side it names
+
+    /// A one-sided type is located by the first line it occupies on the side that has it, and
+    /// carries no line for the side that lacks it; the unexplained finding also names its side.
+    @Test("an unexplained new event type points at its candidate line and names the candidate side")
+    func unexplainedNewTypePointsAtItsCandidateLine() throws {
+        let mutated = CaptureFixture.inserting(
+            CaptureFixture.baseline,
+            [CaptureFixture.windowDeleteLine],
+            atIndex: CaptureFixture.Line.postDisconnect.rawValue
+        )
+
+        let report = SemanticDiffer().diff(
+            baseline: CaptureFixture.baselineStream(),
+            candidate: CaptureFixture.stream(mutated, label: "with-window-delete")
+        )
+        #expect(report.differences.count == 1, "unexpected: \(report.differences)")
+        let difference = try #require(report.differences.first)
+        #expect(difference.candidateLine == CaptureFixture.Line.postDisconnect.rawValue + 1)
+        #expect(difference.baselineLine == nil)
+        #expect(difference.detail == "no known-difference table entry claims this event type on the candidate side")
+    }
+
+    @Test("an unexplained lost event type points at its baseline line and names the baseline side")
+    func unexplainedLostTypePointsAtItsBaselineLine() throws {
+        var mutated = CaptureFixture.baseline
+        mutated.removeAll { $0.contains("\"ev\":\"MonitoredDesktop\"") }
+
+        let report = SemanticDiffer().diff(
+            baseline: CaptureFixture.baselineStream(),
+            candidate: CaptureFixture.stream(mutated, label: "without-monitored-desktop")
+        )
+        #expect(report.differences.count == 1, "unexpected: \(report.differences)")
+        let difference = try #require(report.differences.first)
+        #expect(difference.baselineLine == CaptureFixture.Line.monitoredDesktop.rawValue + 1)
+        #expect(difference.candidateLine == nil)
+        #expect(difference.detail == "no known-difference table entry claims this event type on the baseline side")
+    }
+
+    /// The explained class is located the same way, by the first of its occurrences.
+    @Test("an explained new event type points at the first of its candidate lines")
+    func explainedNewTypePointsAtItsFirstCandidateLine() throws {
+        let mutated = CaptureFixture.inserting(
+            CaptureFixture.baseline,
+            [
+                CaptureFixture.scaledMapLine(tMs: 906, targetWidth: 1600, targetHeight: 1200),
+                CaptureFixture.scaledMapLine(tMs: 930, targetWidth: 1600, targetHeight: 1200),
+            ],
+            atIndex: CaptureFixture.Line.monitoredDesktop.rawValue
+        )
+
+        let report = SemanticDiffer().diff(
+            baseline: CaptureFixture.baselineStream(),
+            candidate: CaptureFixture.stream(mutated, label: "post-avc-flip")
+        )
+        #expect(report.differences.count == 1, "unexpected: \(report.differences)")
+        let difference = try #require(report.differences.first)
+        #expect(difference.diffClass == .knownLocalDifference)
+        #expect(difference.candidateLine == CaptureFixture.Line.monitoredDesktop.rawValue + 1)
+        #expect(difference.baselineLine == nil)
+    }
 }

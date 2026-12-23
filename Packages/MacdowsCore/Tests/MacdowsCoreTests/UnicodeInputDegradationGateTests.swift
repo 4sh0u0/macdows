@@ -119,4 +119,29 @@ struct UnicodeInputDegradationGateTests {
         #expect(gate.evaluateCommit(readCapability: { true }) == .drop(warn: false))
         #expect(gate.droppedCommits == 2)
     }
+
+    @Test("a true capability is also read only once per connection, however many commits")
+    func supportedCapabilityIsReadOncePerConnection() {
+        let gate = UnicodeInputDegradationGate()
+        var reads = 0
+        for _ in 0..<5 {
+            let decision = gate.evaluateCommit(readCapability: {
+                reads += 1
+                return true
+            })
+            #expect(decision == .forward)
+        }
+        #expect(reads == 1)
+        #expect(gate.unicodeInputSupported == true)
+    }
+
+    @Test("a mid-connection flip from true to false is ignored -- the lane stays open")
+    func cachedSupportedAnswerWinsWithinAConnection() {
+        let gate = UnicodeInputDegradationGate()
+        #expect(gate.evaluateCommit(readCapability: { true }) == .forward)
+        #expect(gate.evaluateCommit(readCapability: { false }) == .forward)
+        #expect(gate.unicodeInputSupported == true)
+        #expect(gate.droppedCommits == 0)
+        #expect(gate.warningsEmitted == 0)
+    }
 }

@@ -131,5 +131,57 @@ struct CertificateFingerprintTests {
         // One string with a lone CR, a lone LF and two CR LF, so removing any of the three is seen.
         #expect(CertificateFingerprint.parse("\t\r\n \n\r:-\r\n") == .failure(.empty))
     }
+
+    // Guards the second clause of the `init?(canonical:)` guard: each value below is 64
+    // characters long, so the length clause holds and only the character clause can refuse it.
+    @Test("a full-length canonical value with a non-hex character is refused, also when decoded")
+    func fullLengthNonHexCanonicalIsRefused() {
+        let allG = String(repeating: "g", count: 64)
+        let colonFirst = ":" + String(Self.lower.dropFirst())
+        #expect(allG.count == 64 && colonFirst.count == 64)
+        #expect(CertificateFingerprint(canonical: allG) == nil)
+        #expect(CertificateFingerprint(canonical: colonFirst) == nil)
+        let json = Data("[\"\(allG)\"]".utf8)
+        #expect(throws: DecodingError.self) {
+            _ = try JSONDecoder().decode([CertificateFingerprint].self, from: json)
+        }
+    }
+
+    // Guards the `isASCII` half of the `parse` guard. `Character.isHexDigit` is taken to be true
+    // for FULLWIDTH DIGIT ZERO; the first `#require` checks that, and if it fails this test fails
+    // on the unchanged code: the input then cannot tell `isASCII` apart and the test is removed.
+    @Test("a fullwidth digit is an invalid character for parse")
+    func fullwidthDigitIsInvalidForParse() throws {
+        try #require(Character("\u{FF10}").isHexDigit)
+        let input = "\u{FF10}" + String(Self.lower.dropFirst())
+        try #require(input.count == 64)
+        #expect(CertificateFingerprint.parse(input) == .failure(.invalidCharacter))
+    }
+
+    // Guards the `isASCII` half of the character clause of `init?(canonical:)`; same premise
+    // and same removal rule as the test above.
+    @Test("a fullwidth digit is refused by the canonical initialiser")
+    func fullwidthDigitIsRefusedAsCanonical() throws {
+        try #require(Character("\u{FF10}").isHexDigit)
+        let value = "\u{FF10}" + String(Self.lower.dropFirst())
+        try #require(value.count == 64)
+        #expect(CertificateFingerprint(canonical: value) == nil)
+    }
+
+    @Test("description and string interpolation give the canonical form")
+    func descriptionIsTheCanonicalForm() throws {
+        let fp = try CertificateFingerprint.parse(Self.lower.uppercased()).get()
+        #expect(fp.description == Self.lower)
+        #expect("\(fp)" == Self.lower)
+    }
+
+    @Test("decoding an upper-case canonical value folds it to lower case")
+    func decodingUpperCaseFoldsToLowerCase() throws {
+        let data = Data("[\"\(Self.lower.uppercased())\"]".utf8)
+        let decoded = try JSONDecoder().decode([CertificateFingerprint].self, from: data)
+        let expected = try CertificateFingerprint.parse(Self.lower).get()
+        #expect(decoded.map(\.canonical) == [Self.lower])
+        #expect(decoded == [expected])
+    }
 }
 

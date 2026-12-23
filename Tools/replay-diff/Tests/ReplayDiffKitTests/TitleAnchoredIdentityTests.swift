@@ -244,6 +244,121 @@ struct TitleAnchoredIdentityTests {
         #expect(cascade.contains("baseline's 2"))
     }
 
+    /// Prescan pin: a handle's first non-empty title is its anchor for the whole stream, so a
+    /// later rename on a WindowUpdate does not re-anchor it and shows up as one field change.
+    @Test("a later rename does not re-anchor a window: the first non-empty title wins")
+    func firstNonEmptyTitleWins() {
+        func update(tMs: Int, id: UInt32, title: String) -> String {
+            """
+            {"t_ms":\(tMs),"tid":"0x1f6be3540","ev":"WindowUpdate","windowId":\(id),\
+            "fieldFlags":16777220,"windowOffsetX":0,"windowOffsetY":0,"windowWidth":0,\
+            "windowHeight":0,"numVisibilityRects":0,"style":0,"styleEx":0,"show":0,\
+            "title":"\(title)"}
+            """
+        }
+        let baseline = Self.stream([
+            Self.windowCreate(tMs: 10, id: 101, title: "Alpha"),
+            update(tMs: 20, id: 101, title: "Beta"),
+        ], label: "base")
+        let candidate = Self.stream([
+            Self.windowCreate(tMs: 10, id: 202, title: "Alpha"),
+            update(tMs: 20, id: 202, title: "Gamma"),
+        ], label: "cand")
+
+        let report = SemanticDiffer().diff(baseline: baseline, candidate: candidate)
+        #expect(!report.differences.contains { $0.diffClass == .unparsableLine }, "\(report.differences)")
+        #expect(report.differences.count == 1, "unexpected: \(report.differences)")
+        let finding = report.differences.first
+        #expect(finding?.diffClass == DiffClass.fieldValueChanged)
+        #expect(finding?.eventName == "WindowUpdate")
+        #expect(finding?.field == "title")
+        #expect(finding?.baselineValue == "\"Beta\"")
+        #expect(finding?.candidateValue == "\"Gamma\"")
+    }
+
+    /// Prescan pin: a whitespace-only title is judged empty after trimming, so the window keeps
+    /// its untitled payload-class token and never becomes a title anchor.
+    @Test("a whitespace-only title does not anchor: the window keeps its payload-class token")
+    func whitespaceOnlyTitleDoesNotAnchor() {
+        let baseline = Self.stream([
+            Self.windowCreate(tMs: 10, id: 101, title: " "),
+            Self.windowIcon(tMs: 20, id: 101),
+            Self.windowIcon(tMs: 30, id: 101),
+        ], label: "base")
+        let candidate = Self.stream([
+            Self.windowCreate(tMs: 10, id: 202, title: " "),
+            Self.windowIcon(tMs: 20, id: 202),
+        ], label: "cand")
+
+        let report = SemanticDiffer().diff(baseline: baseline, candidate: candidate)
+        #expect(report.differences.count == 1, "unexpected: \(report.differences)")
+        let finding = report.differences.first
+        #expect(finding?.diffClass == DiffClass.eventCountChanged)
+        #expect(finding?.eventName == "WindowIcon")
+        #expect(finding?.detail == "identity windowId=\"window+382664704+256+320x240#0\"")
+        #expect(finding?.detail.contains("window@") == false)
+    }
+
+    /// Prescan pin: emptiness is judged trimmed but the anchor keeps the title verbatim, so two
+    /// titles that differ only in a trailing space stay two unique anchors, each paired by title.
+    @Test("titles that differ only in whitespace stay distinct anchors")
+    func titleAnchorKeepsWhitespaceVerbatim() {
+        let baseline = Self.stream([
+            Self.windowCreate(tMs: 10, id: 101, title: "Doc"),
+            Self.windowCreate(tMs: 20, id: 202, title: "Doc "),
+            Self.windowIcon(tMs: 30, id: 202),
+        ], label: "base")
+        let candidate = Self.stream([
+            Self.windowCreate(tMs: 10, id: 302, title: "Doc "),
+            Self.windowCreate(tMs: 20, id: 301, title: "Doc"),
+            Self.windowIcon(tMs: 30, id: 302),
+        ], label: "cand")
+
+        let report = SemanticDiffer().diff(baseline: baseline, candidate: candidate)
+        #expect(!report.differences.contains { $0.diffClass == .unparsableLine }, "\(report.differences)")
+        // The two creates swap places in the main lane; that order drift is not asserted here.
+        #expect(!report.differences.contains { $0.diffClass == .eventCountChanged }, "\(report.differences)")
+        #expect(!report.differences.contains { $0.diffClass == .fieldValueChanged }, "\(report.differences)")
+    }
+
+    /// Token-escape pin: `%` is escaped before `#`, so a title that literally spells the escaped
+    /// form of another title (`Chrome%231` against `Chrome#1`) cannot forge that title's token.
+    @Test("a title spelling another title's escaped form cannot forge its token")
+    func percentInTitleCannotForgeEscapedToken() {
+        let baseline = Self.stream([
+            Self.windowCreate(tMs: 10, id: 101, title: "Chrome#1", width: 400),
+            Self.windowCreate(tMs: 20, id: 202, title: "Chrome%231", width: 800),
+            Self.windowIcon(tMs: 30, id: 202),
+        ], label: "base")
+        let candidate = Self.stream([
+            Self.windowCreate(tMs: 10, id: 901, title: "Chrome#1", width: 400),
+            Self.windowCreate(tMs: 20, id: 902, title: "Chrome%231", width: 800),
+            Self.windowIcon(tMs: 30, id: 901),
+        ], label: "cand")
+
+        let report = SemanticDiffer().diff(baseline: baseline, candidate: candidate)
+        let counts = report.differences.filter { $0.diffClass == .eventCountChanged }
+        #expect(counts.count == 2, "the icon moved between two distinct windows: \(report.differences)")
+        #expect(counts.allSatisfy { $0.eventName == "WindowIcon" })
+    }
+
+    /// Prescan pin: the null handle 0 never enters the title map, so a titled window that shares
+    /// its title only with handle 0 stays uniquely titled and raises no cascade note.
+    @Test("a title on the null handle does not turn a unique title into a same-title group")
+    func nullHandleTitleIsNotAnAnchor() {
+        let baseline = Self.stream([
+            Self.windowCreate(tMs: 10, id: 0, title: "Solo"),
+            Self.windowCreate(tMs: 20, id: 101, title: "Solo"),
+        ], label: "base")
+        let candidate = Self.stream([
+            Self.windowCreate(tMs: 10, id: 0, title: "Solo"),
+        ], label: "cand")
+
+        let report = SemanticDiffer().diff(baseline: baseline, candidate: candidate)
+        #expect(report.differences.count == 1, "unexpected: \(report.differences)")
+        #expect(!report.notes.contains { $0.hasPrefix("CASCADE RISK") }, "\(report.notes)")
+    }
+
     // MARK: - The honest residual
 
     /// The same head-insertion experiment with an *untitled* extra window. Since untitled
