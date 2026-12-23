@@ -516,9 +516,9 @@ jobs:
 
       - name: Host agent PowerShell suite
         # Tools/host-agent/MacdowsHostAgent.Tests.ps1 with the suite's own switch that leaves out
-        # its end-to-end blocks. The suite has no zero-case guard, so the step also requires a
-        # last line of a nonzero count and no failures (the count itself is not pinned). Output
-        # goes to a file, not a pipe, so the suite's own exit status is read first.
+        # its end-to-end blocks. A run whose summary counts no case prints 'FAIL: no test case ran'
+        # and exits 1; the step requires a last line of a nonzero count (not pinned) and no
+        # failures. Output goes to a file, not a pipe, so the suite's own exit status is read first.
         # The switch does not reach the probe.sh token-validation block: it still runs bash on
         # Tools/host-agent/probe.sh, and one case lets curl try a loopback port nothing listens on.
         run: |

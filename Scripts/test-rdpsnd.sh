@@ -44,6 +44,9 @@
 # prefix, no toolchain, no vector, the build failed, the binary crashed, a self-check failed, the
 # CoreAudio query failed, or the device state could not be confirmed independently); 3 the test
 # switch was set: the run is not a result, whatever its last line says.
+# One more line and one more status come from the EXIT trap guard below: when it reads status 0
+# before the completion sentinel is set, it prints one ERROR line on stdout, which is not a verdict
+# line, and turns that status into 1 (after a signal the shell still ends with the signal's status).
 #
 # The verdict line is pinned here (there is no CI step to check it): EXPECTED_CASES and
 # EXPECTED_SELF_CHECKS below must equal the tool's EXPECTED_CASES / EXPECTED_SELF_CHECKS in
@@ -62,6 +65,22 @@
 # taken on its own word). system_profiler -json SPAudioDataType plays nothing and changes no
 # setting; its answer is read by classify_audio_json below.
 set -euo pipefail
+# Guard only, nothing to clean up: an EXIT trap that reads status 0 before the completion
+# sentinel below is set prints an error and turns that status into 1; after a signal the shell
+# still ends with the signal's status. The three deliberate exit 0 paths (the two single-mode runs
+# further down, and the PASS at the end of the full run) set it first, on the line just before
+# their exit 0.
+TEST_COMPLETED=0
+# shellcheck disable=SC2329,SC2317  # invoked by the EXIT trap below
+guard_on_exit() {
+	local status=$?
+	if [ "$status" -eq 0 ] && [ "$TEST_COMPLETED" -ne 1 ]; then
+		status=1
+		echo "test-rdpsnd: ERROR read exit status 0 before the suite completed (an unbound variable under bash 3.2, or a signal); exiting 1, except after a signal, where the shell still ends with the signal's status"
+	fi
+	exit "$status"
+}
+trap guard_on_exit EXIT
 EXPECTED_CASES=14
 EXPECTED_SELF_CHECKS=8
 MAX_SKIPS_WITHOUT_DEVICE=2
@@ -237,6 +256,7 @@ ask_system_default_output() {
 if [ "${1:-}" = "--check-audio-json-reader" ]; then
 	[ "$#" = "1" ] || cannot_judge "usage: $0 --check-audio-json-reader"
 	check_audio_json_reader || cannot_judge "the audio JSON reader failed its built-in samples"
+	TEST_COMPLETED=1
 	exit 0
 fi
 
@@ -245,6 +265,7 @@ fi
 if [ "${1:-}" = "--classify-audio-json" ]; then
 	[ "$#" = "2" ] || cannot_judge "usage: $0 --classify-audio-json <file>"
 	classify_audio_json "$2"
+	TEST_COMPLETED=1
 	exit 0
 fi
 
@@ -354,6 +375,7 @@ case "$rc" in
 		echo "rdpsnd-check: ERROR $SKIPS case(s) skipped, at most $MAX_SKIPS allowed for this device state"
 		exit 2
 	fi
+	TEST_COMPLETED=1
 	exit 0
 	;;
 1 | 2) exit "$rc" ;;
