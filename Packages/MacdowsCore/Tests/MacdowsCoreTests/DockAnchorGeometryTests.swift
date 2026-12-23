@@ -337,4 +337,30 @@ struct DockAnchorGeometryTests {
         // x = 1440 is the primary's maxX (outside a half-open rect): still the primary, right of centre clamps.
         #expect(Self.frame(.dockPointer(CGPoint(x: 1440, y: 30)), [Self.dockBottom]) == CGRect(x: 1112, y: 78, width: 320, height: 450))
     }
+
+    // MARK: - the nearest of several screens, and equal Dock gaps
+
+    @Test("a pointer outside every screen uses the nearer of two screens by squared distance, not the primary")
+    func pointerOffScreenUsesTheNearerScreen() {
+        let screens = [Self.dockBottom, Self.secondaryLeft]
+        // (-2000, 40): 80 left of the secondary, 2000 left of the primary -> the secondary, Dock at its bottom;
+        // x = -2000 - 160 = -2160 clamps up to -1920 + 8 = -1912, y = 80 + 8 = 88
+        #expect(Self.frame(.dockPointer(CGPoint(x: -2000, y: 40)), screens) == CGRect(x: -1912, y: 88, width: 320, height: 450))
+        // (1500, 40): 60 right of the primary, 1500 right of the secondary -> the primary;
+        // x = 1500 - 160 = 1340 clamps down to maxX - 8 - 320 = 1112, y = 70 + 8 = 78
+        #expect(Self.frame(.dockPointer(CGPoint(x: 1500, y: 40)), screens) == CGRect(x: 1112, y: 78, width: 320, height: 450))
+        // (200, 1180): secondary 200 * 200 + 100 * 100 = 50000, primary 280 * 280 = 78400 -> the secondary
+        // (summed distances, 300 against 280, would pick the primary); x = 40 clamps down to 0 - 8 - 320 = -328, y = 88
+        #expect(Self.frame(.dockPointer(CGPoint(x: 200, y: 1180)), screens) == CGRect(x: -328, y: 88, width: 320, height: 450))
+    }
+
+    @Test("equal Dock gaps on two or three sides: bottom before left before right")
+    func dockEdgeTiesGoBottomLeftRight() {
+        // bottom 70 and left 70
+        #expect(DockAnchorGeometry.dockEdge(frame: Self.primaryFrame, visibleFrame: CGRect(x: 70, y: 70, width: 1370, height: 805)) == .bottom)
+        // left 70 and right maxX - 1370 = 70
+        #expect(DockAnchorGeometry.dockEdge(frame: Self.primaryFrame, visibleFrame: CGRect(x: 70, y: 0, width: 1300, height: 875)) == .left)
+        // bottom, left and right all 70
+        #expect(DockAnchorGeometry.dockEdge(frame: Self.primaryFrame, visibleFrame: CGRect(x: 70, y: 70, width: 1300, height: 805)) == .bottom)
+    }
 }

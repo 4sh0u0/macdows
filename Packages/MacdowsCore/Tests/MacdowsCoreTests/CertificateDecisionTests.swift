@@ -70,4 +70,34 @@ struct CertificateDecisionTests {
             }
         }
     }
+
+    // MARK: - The two refusals decided before the context
+
+    @Test("a route refusal is decided before an unreadable certificate, in every context")
+    func unsupportedRouteWinsOverUnreadableCertificate() {
+        typealias D = CertificateDecision
+        #expect(D.verdict(for: .pinned(Self.a), presented: nil, unsupportedRoute: true) == .unsupportedRoute)
+        #expect(D.verdict(for: .preset(Self.a), presented: nil, unsupportedRoute: true) == .unsupportedRoute)
+        #expect(D.verdict(for: .pinLost, presented: nil, unsupportedRoute: true) == .unsupportedRoute)
+        #expect(D.verdict(for: .firstUse, presented: nil, unsupportedRoute: true) == .unsupportedRoute)
+    }
+
+    @Test("a redirect / gateway route is refused in the preset, pin-lost and first-use contexts too")
+    func unsupportedRouteIsRefusedOutsideThePinnedContext() {
+        typealias D = CertificateDecision
+        #expect(D.verdict(for: .preset(Self.a), presented: Self.a, unsupportedRoute: true) == .unsupportedRoute,
+                "refused even when the preset matches")
+        #expect(D.verdict(for: .pinLost, presented: Self.a, unsupportedRoute: true) == .unsupportedRoute)
+        #expect(D.verdict(for: .firstUse, presented: Self.c, unsupportedRoute: true) == .unsupportedRoute,
+                "no first-use sheet for a route refusal")
+    }
+
+    @Test("an unreadable certificate is unreadable in the preset, pin-lost and first-use contexts too")
+    func unreadableCertificateOutsideThePinnedContext() {
+        typealias D = CertificateDecision
+        #expect(D.verdict(for: .preset(Self.a), presented: nil) == .unreadableCertificate)
+        #expect(D.verdict(for: .pinLost, presented: nil) == .unreadableCertificate)
+        #expect(D.verdict(for: .firstUse, presented: nil) == .unreadableCertificate,
+                "no first-use sheet without a fingerprint")
+    }
 }

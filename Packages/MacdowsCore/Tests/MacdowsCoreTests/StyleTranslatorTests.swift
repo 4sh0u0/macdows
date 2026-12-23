@@ -178,4 +178,41 @@ struct StyleTranslatorTests {
         #expect(StyleTranslator.chrome(style: 0, styleEx: 0, hasTitle: false, ownerWindowId: 0).hasShadow)
         #expect(StyleTranslator.chrome(style: 0x000F_0000, styleEx: 0, hasTitle: true, ownerWindowId: 0).hasShadow)
     }
+
+    @Test("WS_MINIMIZEBOX alone (no WS_CAPTION, no WS_SYSMENU): titled, only miniaturizable enabled")
+    func minimizeBoxAloneStillTitles() {
+        let chrome = StyleTranslator.chrome(style: Self.wsMinimizeBox, styleEx: 0, hasTitle: true, ownerWindowId: 0)
+        #expect(chrome.titled)
+        #expect(!chrome.closable)
+        #expect(chrome.miniaturizable)
+        #expect(!chrome.zoomable)
+        #expect(!chrome.resizable)
+    }
+
+    @Test("WS_MAXIMIZEBOX alone (no WS_CAPTION, no WS_SYSMENU): titled, only zoomable enabled")
+    func maximizeBoxAloneStillTitles() {
+        let chrome = StyleTranslator.chrome(style: Self.wsMaximizeBox, styleEx: 0, hasTitle: true, ownerWindowId: 0)
+        #expect(chrome.titled)
+        #expect(!chrome.closable)
+        #expect(!chrome.miniaturizable)
+        #expect(chrome.zoomable)
+        #expect(!chrome.resizable)
+    }
+
+    @Test("WS_THICKFRAME alone (no WS_CAPTION, no WS_SYSMENU): titled, only resizable enabled")
+    func thickFrameAloneStillTitles() {
+        let chrome = StyleTranslator.chrome(style: Self.wsThickFrame, styleEx: 0, hasTitle: true, ownerWindowId: 0)
+        #expect(chrome.titled)
+        #expect(!chrome.closable)
+        #expect(!chrome.miniaturizable)
+        #expect(!chrome.zoomable)
+        #expect(chrome.resizable)
+    }
+
+    @Test("WS_EX_TOPMOST on a titled window (0xF0000): floating level on the decorated path too")
+    func topmostTitledWindowFloats() {
+        let chrome = StyleTranslator.chrome(style: 0x000F_0000, styleEx: Self.wsExTopmost, hasTitle: true, ownerWindowId: 0)
+        #expect(chrome.titled)
+        #expect(chrome.level == .floating)
+    }
 }
