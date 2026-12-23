@@ -363,4 +363,16 @@ struct WindowShapeTests {
         let result = Self.computeUnoccluded(contentSize: .init(width: 0, height: 0))
         #expect(result == .none)
     }
+
+    @Test("a zero content width alone fails open to no mask, even with a normal height")
+    func zeroContentWidthAloneFailsOpen() {
+        let result = Self.computeUnoccluded(contentSize: .init(width: 0, height: 60))
+        #expect(result == .none)
+    }
+
+    @Test("a zero content height alone fails open to no mask, even with a normal width")
+    func zeroContentHeightAloneFailsOpen() {
+        let result = Self.computeUnoccluded(contentSize: .init(width: 100, height: 0))
+        #expect(result == .none)
+    }
 }

@@ -95,4 +95,49 @@ struct WindowShapeUnitBoundaryTests {
         #expect(Self.computeAtScale(.nan, rects: rects) == .none)
         #expect(Self.computeAtScale(.infinity, rects: rects) == .none)
     }
+
+    // MARK: - fail-open inputs forwarded by the rasterScale: overload (called directly, not through computeAtScale)
+
+    /// Calls the `rasterScale:` overload at 2x with one wire rect (0,0,50,30), offsets (100,100), no correction
+    /// and no inset; every argument a test changes defaults to the value under which a mask is produced.
+    static func forwardedAtTwoX(
+        wireCount: UInt32 = 1,
+        truncated: Bool = false,
+        visibleOffset: (x: Double, y: Double)? = (100, 100),
+        isMaximized: Bool = false
+    ) -> WindowShape.MaskResult {
+        WindowShape.computeMask(
+            visibilityRects: [WindowShape.WireRect(left: 0, top: 0, right: 50, bottom: 30)],
+            wireCount: wireCount, truncated: truncated,
+            windowOffset: (100, 100), visibleOffset: visibleOffset,
+            correction: .zero, topInset: 0, contentSize: Self.contentAtTwoX,
+            isMaximized: isMaximized, rasterScale: 2
+        )
+    }
+
+    @Test("2x with no fail-open input set: the overload yields the rect, so each test below changes one input only")
+    func overloadMasksWhenNoFailOpenInputIsSet() {
+        // wire / 2 -> (0, 0, 25, 15) pt, offsets cancel; flip: y = 176.5 - 15 = 161.5, height 15.
+        #expect(Self.forwardedAtTwoX() == .rects([WindowShape.LayerRect(x: 0, y: 161.5, width: 25, height: 15)]))
+    }
+
+    @Test("2x: truncated is forwarded -- a truncated rect set fails open to no mask")
+    func overloadForwardsTruncated() {
+        #expect(Self.forwardedAtTwoX(truncated: true) == .none)
+    }
+
+    @Test("2x: isMaximized is forwarded -- a maximized window fails open to no mask")
+    func overloadForwardsIsMaximized() {
+        #expect(Self.forwardedAtTwoX(isMaximized: true) == .none)
+    }
+
+    @Test("2x: the wire count is forwarded, not the array's count -- a wire count of 0 with one rect fails open to no mask")
+    func overloadForwardsWireCountNotArrayCount() {
+        #expect(Self.forwardedAtTwoX(wireCount: 0) == .none)
+    }
+
+    @Test("2x: a nil visibleOffset stays nil through the division -- a never-seen visible offset fails open to no mask")
+    func overloadKeepsNilVisibleOffset() {
+        #expect(Self.forwardedAtTwoX(visibleOffset: nil) == .none)
+    }
 }

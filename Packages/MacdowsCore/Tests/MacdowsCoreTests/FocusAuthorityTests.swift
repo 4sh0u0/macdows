@@ -292,6 +292,31 @@ struct FocusAuthorityTests {
         #expect(events == (0..<64).map { .keyDown(macKeyCode: UInt16($0)) })
     }
 
+    @Test("the overflow count is scoped to one epoch: the next epoch's first overflow reports 1 again")
+    func overflowCountRestartsInTheNextEpoch() {
+        let authority = FocusAuthority()
+        _ = authority.localActivate(windowId: 1, at: 0)
+        for i in 0..<64 {
+            _ = authority.enqueueKeyboardEvent(.keyDown(macKeyCode: UInt16(i)), at: 0.001 * Double(i))
+        }
+        let firstEpochOverflow = authority.enqueueKeyboardEvent(.keyDown(macKeyCode: 999), at: 1)
+        #expect(firstEpochOverflow == [.warn(.bufferOverflow(totalDropped: 1))])
+        let firstEpochSecondOverflow = authority.enqueueKeyboardEvent(.keyDown(macKeyCode: 998), at: 1.1)
+        #expect(firstEpochSecondOverflow == [.warn(.bufferOverflow(totalDropped: 2))])
+
+        // Converging on the target ends the first epoch; activating another window starts the next one.
+        _ = authority.serverDesktopUpdate(rawActiveWindowId: 1, at: 2)
+        #expect(authority.state == .converged(windowId: 1))
+        _ = authority.localActivate(windowId: 2, at: 3)
+
+        for i in 0..<64 {
+            let effects = authority.enqueueKeyboardEvent(.keyDown(macKeyCode: UInt16(i)), at: 3 + 0.001 * Double(i))
+            #expect(effects.isEmpty)
+        }
+        let nextEpochOverflow = authority.enqueueKeyboardEvent(.keyDown(macKeyCode: 997), at: 4)
+        #expect(nextEpochOverflow == [.warn(.bufferOverflow(totalDropped: 1))])
+    }
+
     // MARK: - Periodic re-arm (2026-08-23 follow-up)
 
     @Test("tick before the first re-arm mark is a complete no-op")
@@ -375,6 +400,19 @@ struct FocusAuthorityTests {
         #expect(effects.filter { if case .sendActivate = $0 { return true }; return false }.isEmpty)
     }
 
+    @Test("totalMisses is a lifetime count of epochs: a later epoch's first missed re-arm mark reports 2, not 1")
+    func softMissTotalAccumulatesAcrossEpochs() {
+        let authority = FocusAuthority()
+        _ = authority.localActivate(windowId: 1, at: 0)
+        let first = authority.tick(now: FocusAuthority.softDeadlineInterval)
+        #expect(first == [.sendActivate(windowId: 1), .warn(.softDeadlineMissed(target: 1, totalMisses: 1))])
+
+        // Supersede into a new epoch. Nothing has converged yet, so it is still cold-start (hard deadline 1 + 10s).
+        _ = authority.localActivate(windowId: 2, at: 1)
+        let second = authority.tick(now: 1 + FocusAuthority.softDeadlineInterval)
+        #expect(second == [.sendActivate(windowId: 2), .warn(.softDeadlineMissed(target: 2, totalMisses: 2))])
+    }
+
     // MARK: - Cold-start vs steady-state deadline selection (2026-08-23 follow-up)
 
     @Test("the first converging epoch after a fresh FocusAuthority (never converged) is cold-start: 10s hard deadline")
@@ -454,6 +492,25 @@ struct FocusAuthorityTests {
         #expect(hard == FocusAuthority.hardDeadlineInterval)
     }
 
+    @Test("converging on the epoch's own target (not following the server) also makes the NEXT epoch steady-state: 5s hard deadline")
+    func convergingOnTheTargetClearsColdStart() {
+        let authority = FocusAuthority()
+        _ = authority.localActivate(windowId: 1, at: 0)
+        _ = authority.serverDesktopUpdate(rawActiveWindowId: 1, at: 0.1) // converges this epoch on its own target
+        #expect(authority.state == .converged(windowId: 1))
+
+        let effects = authority.localActivate(windowId: 2, at: 1)
+        #expect(effects == [.resignKey(windowId: 1), .sendActivate(windowId: 2), .makeKey(windowId: 2)])
+        guard case .converging(let target, let epochStart, let hard, let coldStart, _) = authority.state else {
+            Issue.record("expected .converging")
+            return
+        }
+        #expect(target == 2)
+        #expect(epochStart == 1)
+        #expect(coldStart == false)
+        #expect(hard == 1 + FocusAuthority.hardDeadlineInterval)
+    }
+
     // MARK: - Hard deadline: rollback to server truth
 
     @Test("hard rollback with no fresh server truth (still unmonitored) resigns the target, no makeKey")
@@ -517,6 +574,22 @@ struct FocusAuthorityTests {
         #expect(authority.state == .unmonitored)
         #expect(effects.contains(.resignKey(windowId: 1)))
         #expect(effects.contains { if case .warn(.hardRollback(target: 1)) = $0 { return true }; return false })
+    }
+
+    @Test("hard rollback onto a different window emits its effects in one fixed order: resign, makeKey, drop, warn")
+    func hardRollbackEmitsEffectsInOrder() {
+        let authority = FocusAuthority()
+        _ = authority.localActivate(windowId: 1, at: 0)
+        _ = authority.serverDesktopUpdate(rawActiveWindowId: 2, at: 0.1)
+        _ = authority.enqueueKeyboardEvent(.keyDown(macKeyCode: 1), at: 0.2)
+        let effects = authority.tick(now: FocusAuthority.coldStartHardDeadlineInterval)
+        #expect(effects == [
+            .resignKey(windowId: 1),
+            .makeKey(windowId: 2),
+            .dropBufferedInput(count: 1, withModifierRelease: true),
+            .warn(.hardRollback(target: 1)),
+        ])
+        #expect(authority.state == .converged(windowId: 2))
     }
 
     // MARK: - Epoch supersede
@@ -664,6 +737,16 @@ struct FocusAuthorityTests {
         // Must land on .unmonitored (the reset value), NOT .converged(windowId: 999).
         #expect(authority.state == .unmonitored)
         #expect(!effects.contains { if case .makeKey(let id) = $0 { return id == 999 }; return false })
+    }
+
+    @Test("generationReset from converged returns no effects -- resign and buffer drop are for an in-flight epoch only")
+    func generationResetFromConvergedReturnsNoEffects() {
+        let authority = FocusAuthority()
+        _ = authority.serverDesktopUpdate(rawActiveWindowId: 1, at: 0)
+        #expect(authority.state == .converged(windowId: 1))
+        let effects = authority.generationReset()
+        #expect(effects.isEmpty)
+        #expect(authority.state == .unmonitored)
     }
 
     // MARK: - unicodeText (adr/0011 §1): same lane, same gate, same buffer, no special-casing

@@ -301,6 +301,73 @@ struct LabBoundaryParsingTests {
         #expect(LabBoundary.Segment.parseList("192.0.2.0/24 nonsense") == nil)
         #expect(LabBoundary.Segment.parseList("   ")?.isEmpty == true)
     }
+
+    @Test("a prefix that ends inside the last IPv4 byte keeps only that byte's leading bits")
+    func prefixEndingInsideTheLastIPv4Byte() throws {
+        let segment = try #require(LabBoundary.Segment(cidr: "192.0.2.9/30"))
+        let first = try #require(LabBoundary.Address(literal: "192.0.2.8"))
+        let last = try #require(LabBoundary.Address(literal: "192.0.2.11"))
+        let below = try #require(LabBoundary.Address(literal: "192.0.2.7"))
+        let above = try #require(LabBoundary.Address(literal: "192.0.2.12"))
+        #expect(segment.prefixLength == 30)
+        #expect(segment.networkBytes == [192, 0, 2, 8])
+        #expect(segment.contains(first))
+        #expect(segment.contains(last))
+        #expect(!segment.contains(below))
+        #expect(!segment.contains(above))
+        let pair = try #require(LabBoundary.Segment(cidr: "192.0.2.9/31"))
+        #expect(pair.prefixLength == 31)
+        #expect(pair.networkBytes == [192, 0, 2, 8])
+        #expect(pair.contains(first))
+    }
+
+    @Test("a one-bit prefix into the last IPv4 byte splits it into a lower and an upper half")
+    func prefixEndingOneBitIntoTheLastIPv4Byte() throws {
+        let lowerHalf = try #require(LabBoundary.Segment(cidr: "192.0.2.0/25"))
+        let upperHalf = try #require(LabBoundary.Segment(cidr: "192.0.2.200/25"))
+        let top = try #require(LabBoundary.Address(literal: "192.0.2.127"))
+        let bottom = try #require(LabBoundary.Address(literal: "192.0.2.128"))
+        let highest = try #require(LabBoundary.Address(literal: "192.0.2.255"))
+        #expect(lowerHalf.prefixLength == 25)
+        #expect(lowerHalf.networkBytes == [192, 0, 2, 0])
+        #expect(lowerHalf.contains(top))
+        #expect(!lowerHalf.contains(bottom))
+        #expect(upperHalf.networkBytes == [192, 0, 2, 128])
+        #expect(upperHalf.contains(bottom))
+        #expect(upperHalf.contains(highest))
+        #expect(!upperHalf.contains(top))
+    }
+
+    @Test("an IPv6 prefix that ends one bit into a byte keeps that byte's top bit")
+    func ipv6PrefixEndingInsideAByte() throws {
+        let segment = try #require(LabBoundary.Segment(cidr: "2001:db8:8000::/33"))
+        let inside = try #require(LabBoundary.Address(literal: "2001:db8:ffff::1"))
+        let outside = try #require(LabBoundary.Address(literal: "2001:db8:7fff::1"))
+        #expect(segment.prefixLength == 33)
+        #expect(segment.networkBytes == [0x20, 0x01, 0x0d, 0xb8, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        #expect(segment.contains(inside))
+        #expect(!segment.contains(outside))
+    }
+
+    @Test("dotted netmasks and hostmasks that are not whole bytes, and the all-ones netmask, give their prefix length")
+    func dottedMasksThatAreNotWholeBytes() throws {
+        let netmask23 = try #require(LabBoundary.Segment(cidr: "192.0.2.0/255.255.254.0"))
+        #expect(netmask23.prefixLength == 23)
+        let hostmask23 = try #require(LabBoundary.Segment(cidr: "192.0.2.0/0.0.1.255"))
+        #expect(hostmask23.prefixLength == 23)
+        let netmask25 = try #require(LabBoundary.Segment(cidr: "192.0.2.0/255.255.255.128"))
+        #expect(netmask25.prefixLength == 25)
+        let hostmask25 = try #require(LabBoundary.Segment(cidr: "192.0.2.0/0.0.0.127"))
+        #expect(hostmask25.prefixLength == 25)
+        let allOnes = try #require(LabBoundary.Segment(cidr: "192.0.2.10/255.255.255.255"))
+        #expect(allOnes.prefixLength == 32)
+    }
+
+    @Test("a prefix length with more digits than an Int can hold does not parse")
+    func prefixLengthTooLongForAnIntDoesNotParse() {
+        #expect(LabBoundary.Segment(cidr: "192.0.2.0/99999999999999999999") == nil)
+        #expect(LabBoundary.Segment(cidr: "2001:db8::/99999999999999999999") == nil)
+    }
 }
 
 /// The semantic cases of `Scripts/test-lab-boundary.sh`, mirrored against the Swift gate. Same
@@ -765,6 +832,17 @@ struct LabBoundaryGateTests {
         #expect(LabBoundary.Verdict.allowed.refusal == nil)
         #expect(!LabBoundary.Verdict.refused(.emptyHost).isAllowed)
         #expect(LabBoundary.Verdict.refused(.emptyHost).refusal == .emptyHost)
+    }
+
+    // MARK: The overload that takes parsed segments, called directly
+
+    @Test("the overload that takes parsed segments refuses an empty list as listing no allowed segments")
+    func emptyParsedSegmentListRefused() throws {
+        #expect(
+            LabBoundary.evaluate(host: Fixture.insideV4, segments: [], resolve: neverAsked)
+                == .refused(.noAllowedSegments))
+        let segment = try #require(LabBoundary.Segment(cidr: Fixture.allowedV4))
+        #expect(LabBoundary.evaluate(host: Fixture.insideV4, segments: [segment], resolve: neverAsked) == .allowed)
     }
 }
 

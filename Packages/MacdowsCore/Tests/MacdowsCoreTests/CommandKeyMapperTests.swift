@@ -351,4 +351,136 @@ struct CommandKeyMapperTests {
             == .wire([.modifierKey(.command, down: true), .keyDown(macKeyCode: keyCode)]))
         #expect(mapper.state == .passthrough)
     }
+
+    // MARK: - Uppercase input, Shift while withheld, and the defensive branches
+
+    @Test("an uppercase Z with Shift withheld maps exactly like a lowercase z: Ctrl+Y, Shift never on the wire")
+    func uppercaseZWithShiftSendsCtrlY() {
+        let mapper = CommandKeyMapper()
+        #expect(mapper.commandChanged(down: true) == .wire([]))
+        #expect(mapper.shiftChanged(down: true) == .wire([]))
+        #expect(mapper.key(down: true, macKeyCode: 6, charactersIgnoringModifiers: "Z")
+            == .wire([.modifierKey(.control, down: true), .keyDown(macKeyCode: 0x10)]))
+        #expect(mapper.key(down: false, macKeyCode: 6, charactersIgnoringModifiers: "Z")
+            == .wire([.keyUp(macKeyCode: 0x10), .modifierKey(.control, down: false)]))
+        #expect(mapper.shiftChanged(down: false) == .wire([]))
+        #expect(mapper.commandChanged(down: false) == .wire([]))
+    }
+
+    @Test("an uppercase table letter (C) takes the same Ctrl row as its lowercase form")
+    func uppercaseTableLetterSendsCtrlChord() {
+        let mapper = CommandKeyMapper()
+        _ = mapper.commandChanged(down: true)
+        #expect(mapper.key(down: true, macKeyCode: 8, charactersIgnoringModifiers: "C")
+            == .wire([.modifierKey(.control, down: true), .keyDown(macKeyCode: 0x08)]))
+        #expect(mapper.key(down: false, macKeyCode: 8, charactersIgnoringModifiers: "C")
+            == .wire([.keyUp(macKeyCode: 0x08), .modifierKey(.control, down: false)]))
+        #expect(mapper.commandChanged(down: false) == .wire([]))
+    }
+
+    @Test("an uppercase W is a closeRequest, like a lowercase w")
+    func uppercaseWSendsCloseRequest() {
+        let mapper = CommandKeyMapper()
+        _ = mapper.commandChanged(down: true)
+        #expect(mapper.key(down: true, macKeyCode: 13, charactersIgnoringModifiers: "W") == .closeRequest)
+        #expect(mapper.key(down: false, macKeyCode: 13, charactersIgnoringModifiers: "W") == .wire([]))
+        #expect(mapper.commandChanged(down: false) == .wire([]))
+    }
+
+    @Test("an uppercase Q is suppressed, like a lowercase q: zero wire events, then no LWIN pair")
+    func uppercaseQIsSuppressed() {
+        let mapper = CommandKeyMapper()
+        _ = mapper.commandChanged(down: true)
+        #expect(mapper.key(down: true, macKeyCode: 12, charactersIgnoringModifiers: "Q") == .wire([]))
+        #expect(mapper.key(down: false, macKeyCode: 12, charactersIgnoringModifiers: "Q") == .wire([]))
+        #expect(mapper.commandChanged(down: false) == .wire([]))
+    }
+
+    @Test("Shift held from before Cmd and released while withheld: its release is forwarded, the tap still fires")
+    func shiftHeldBeforeCmdIsReleasedOnTheWire() {
+        let mapper = CommandKeyMapper()
+        _ = mapper.commandChanged(down: true)
+        #expect(mapper.shiftChanged(down: false) == .wire([.modifierKey(.shift, down: false)]))
+        #expect(mapper.state == .withheld)
+        #expect(mapper.commandChanged(down: false) == .wire([
+            .modifierKey(.command, down: true), .modifierKey(.command, down: false),
+        ]))
+    }
+
+    @Test("Shift pressed and released before z: plain Ctrl+Z, not the Shift row")
+    func shiftReleasedBeforeZSendsCtrlZ() {
+        let mapper = CommandKeyMapper()
+        _ = mapper.commandChanged(down: true)
+        #expect(mapper.shiftChanged(down: true) == .wire([]))
+        #expect(mapper.shiftChanged(down: false) == .wire([]))
+        #expect(mapper.key(down: true, macKeyCode: 6, charactersIgnoringModifiers: "z")
+            == .wire([.modifierKey(.control, down: true), .keyDown(macKeyCode: 0x06)]))
+        #expect(mapper.key(down: false, macKeyCode: 6, charactersIgnoringModifiers: "z")
+            == .wire([.keyUp(macKeyCode: 0x06), .modifierKey(.control, down: false)]))
+        #expect(mapper.commandChanged(down: false) == .wire([]))
+    }
+
+    @Test("a Shift press and release alone during Cmd does not count as a key: Cmd's release is still a bare tap")
+    func shiftAloneKeepsTheBareCmdTap() {
+        let mapper = CommandKeyMapper()
+        _ = mapper.commandChanged(down: true)
+        #expect(mapper.shiftChanged(down: true) == .wire([]))
+        #expect(mapper.shiftChanged(down: false) == .wire([]))
+        #expect(mapper.commandChanged(down: false) == .wire([
+            .modifierKey(.command, down: true), .modifierKey(.command, down: false),
+        ]))
+    }
+
+    @Test("Shift while idle is forwarded unchanged and leaves the mapper idle")
+    func shiftWhileIdleIsForwarded() {
+        let mapper = CommandKeyMapper()
+        #expect(mapper.shiftChanged(down: true) == .wire([.modifierKey(.shift, down: true)]))
+        #expect(mapper.state == .idle)
+        #expect(mapper.shiftChanged(down: false) == .wire([.modifierKey(.shift, down: false)]))
+        #expect(mapper.state == .idle)
+    }
+
+    @Test("Cmd+Shift+C: Ctrl+C without Shift, and the Shift release after the chord is swallowed")
+    func shiftReleaseAfterAMappedChordIsSwallowed() {
+        let mapper = CommandKeyMapper()
+        _ = mapper.commandChanged(down: true)
+        #expect(mapper.shiftChanged(down: true) == .wire([]))
+        #expect(mapper.key(down: true, macKeyCode: 8, charactersIgnoringModifiers: "c")
+            == .wire([.modifierKey(.control, down: true), .keyDown(macKeyCode: 0x08)]))
+        #expect(mapper.key(down: false, macKeyCode: 8, charactersIgnoringModifiers: "c")
+            == .wire([.keyUp(macKeyCode: 0x08), .modifierKey(.control, down: false)]))
+        #expect(mapper.shiftChanged(down: false) == .wire([]))
+        #expect(mapper.commandChanged(down: false) == .wire([]))
+    }
+
+    @Test("a key while idle is forwarded unchanged, down and up, and leaves the mapper idle")
+    func keyWhileIdleIsForwarded() {
+        let mapper = CommandKeyMapper()
+        #expect(mapper.key(down: true, macKeyCode: 38, charactersIgnoringModifiers: "j")
+            == .wire([.keyDown(macKeyCode: 38)]))
+        #expect(mapper.key(down: false, macKeyCode: 38, charactersIgnoringModifiers: "j")
+            == .wire([.keyUp(macKeyCode: 38)]))
+        #expect(mapper.state == .idle)
+    }
+
+    @Test("a Cmd release with no gesture in flight sends nothing, and a later bare tap still opens Start")
+    func cmdUpWhileIdleSendsNothing() {
+        let mapper = CommandKeyMapper()
+        #expect(mapper.commandChanged(down: false) == .wire([]))
+        #expect(mapper.isActive == false)
+        #expect(mapper.commandChanged(down: true) == .wire([]))
+        #expect(mapper.commandChanged(down: false) == .wire([
+            .modifierKey(.command, down: true), .modifierKey(.command, down: false),
+        ]))
+    }
+
+    @Test("a second Cmd down during a gesture is ignored: the gesture keeps its key, so no LWIN pair on release")
+    func secondCmdDownDuringAGestureIsIgnored() {
+        let mapper = CommandKeyMapper()
+        _ = mapper.commandChanged(down: true)
+        #expect(mapper.key(down: true, macKeyCode: 12, charactersIgnoringModifiers: "q") == .wire([]))
+        #expect(mapper.commandChanged(down: true) == .wire([]))
+        #expect(mapper.state == .withheld)
+        #expect(mapper.commandChanged(down: false) == .wire([]))
+    }
 }
