@@ -5,7 +5,7 @@
 #
 # Drives the REAL run-matrix.sh (and the real run-scenario.sh, the real jobs/*.env, the real
 # share/*.ps1 that its staging step copies, and the real Scripts/lib.sh boundary gate) through
-# every verdict it can produce, in a throwaway sandbox, in a few seconds. The WAIT_* knobs at
+# every verdict it can produce, in a throwaway sandbox. The WAIT_* knobs at
 # the top of run-matrix.sh exist for exactly this: the code path under test is the shipping
 # one, not a paraphrase of it in a test.
 #

@@ -168,6 +168,10 @@ jobs:
         # resolves-outside case, the mixed-answers case, and that case's precondition) and
         # an RFC 2606 `.invalid` name once. All four are answered from the hosts file or
         # refused outright, and every possible answer to any of them is still a refusal.
+        #
+        # A nonzero status of the suite itself (PIPESTATUS[0], not tee's) is caught and reported
+        # with its own ::error:: line, because under set -e and pipefail the step would otherwise
+        # end at the pipe without one.
         run: |
           set -euo pipefail
 
@@ -194,7 +198,12 @@ jobs:
           fi
 
           SUITE_LOG="${RUNNER_TEMP:-/tmp}/lab-boundary.log"
-          ./Scripts/test-lab-boundary.sh | tee "$SUITE_LOG"
+          SUITE_RC=0
+          ./Scripts/test-lab-boundary.sh | tee "$SUITE_LOG" || SUITE_RC=${PIPESTATUS[0]}
+          if [ "$SUITE_RC" -ne 0 ]; then
+            echo "::error::the boundary suite exited with status ${SUITE_RC} -- see the log above."
+            exit "$SUITE_RC"
+          fi
 
           # `grep -c ... >/dev/null` rather than `grep -q`: this repo has been bitten by
           # `grep -q` being SIGPIPE'd inside a pipefail pipeline.

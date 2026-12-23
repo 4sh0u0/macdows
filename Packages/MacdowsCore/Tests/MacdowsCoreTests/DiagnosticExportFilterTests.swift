@@ -89,4 +89,49 @@ struct DiagnosticExportFilterTests {
         let unregistered = F.Line(source: .app, level: .error, tag: "Keychain", message: "service=x account=y")
         #expect(Self.run([unregistered], include: true).exported.isEmpty)
     }
+
+    /// A line that carries the home directory prefix: the three home-directory guard cases below must leave it untouched.
+    static let pathLine = F.Line(source: .freerdp, level: .warn, tag: "com.freerdp.utils",
+                                 message: "cannot open /tmp/home-placeholder/.config/freerdp/server")
+    static let pathLineExported = "freerdp com.freerdp.utils cannot open /tmp/home-placeholder/.config/freerdp/server"
+
+    @Test("a nil home directory replaces nothing")
+    func homeDirectoryNilReplacesNothing() {
+        let result = F.export([Self.pathLine], includeAccountAndKeyWitness: false, homeDirectory: nil)
+        #expect(result.exported == [Self.pathLineExported] && result.withheld == 0)
+    }
+
+    @Test("an empty home directory replaces nothing")
+    func homeDirectoryEmptyReplacesNothing() {
+        let result = F.export([Self.pathLine], includeAccountAndKeyWitness: false, homeDirectory: "")
+        #expect(result.exported == [Self.pathLineExported] && result.withheld == 0)
+    }
+
+    @Test("a home directory of / replaces nothing: it would turn every slash into ~")
+    func homeDirectoryRootReplacesNothing() {
+        let result = F.export([Self.pathLine], includeAccountAndKeyWitness: false, homeDirectory: "/")
+        #expect(result.exported == [Self.pathLineExported] && result.withheld == 0)
+    }
+
+    @Test("the account value is masked when it runs to the end of the message")
+    func accountValueAtTheEndOfTheMessage() {
+        let line = F.Line(source: .app, level: .info, tag: "Connect", message: "[connect] host=workstation.example user=someone")
+        #expect(Self.run([line]).exported == ["app Connect [connect] host=workstation.example user=<account>"])
+        #expect(Self.run([line], include: true).exported == ["app Connect [connect] host=workstation.example user=someone"])
+    }
+
+    @Test("every occurrence of the account field in one message is masked")
+    func accountFieldTwiceInOneMessage() {
+        let line = F.Line(source: .app, level: .info, tag: "Connect", message: "[connect] user=first host=workstation.example user=second port=3389")
+        #expect(Self.run([line]).exported == ["app Connect [connect] user=<account> host=workstation.example user=<account> port=3389"])
+    }
+
+    @Test("a WARN-level [key-witness] line is still withheld: the key-witness shape is matched before the com. catch-all")
+    func warnKeyWitnessIsNotCaughtByTheCatchAll() {
+        let line = F.Line(source: .freerdp, level: .warn, tag: F.bridgeTag, message: "[key-witness] seq=1 kind=scancode flags=0x0000 code=0x1e rc=1")
+        let left = Self.run([line])
+        #expect(left.exported.isEmpty && left.withheld == 1)
+        let included = Self.run([line], include: true)
+        #expect(included.exported == ["freerdp \(F.bridgeTag) \(line.message)"] && included.withheld == 0)
+    }
 }
