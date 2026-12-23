@@ -626,6 +626,40 @@ struct DisplayTopologyTests {
         #expect(DisplayTopology(displays: [primary]) != nil)
     }
 
+    /// Each rejected layout differs from an accepted one in exactly one value, and that value is
+    /// negative: a width, a height or a backing scale; no row of the `invalid` table isolates one.
+    @Test("a width, a height or a backing scale that alone is negative is rejected")
+    func aSingleNegativeSizeOrBackingScaleIsRejected() {
+        let negativeWidth = DisplayTopologyFixtures.display(
+            x: 0, y: 0, width: -120, height: 40, isPrimary: true)
+        let negativeHeight = DisplayTopologyFixtures.display(
+            x: 0, y: 0, width: 120, height: -40, isPrimary: true)
+        let negativeBacking = DisplayTopologyFixtures.display(
+            x: 0, y: 0, width: 120, height: 40,
+            scale: DisplayScale(remotePixelsPerPoint: 3, backingPixelsPerPoint: -3),
+            isPrimary: true)
+
+        let negativeWidthRejected = DisplayTopology(displays: [negativeWidth]) == nil
+        let negativeHeightRejected = DisplayTopology(displays: [negativeHeight]) == nil
+        let negativeBackingRejected = DisplayTopology(displays: [negativeBacking]) == nil
+        #expect(negativeWidthRejected)
+        #expect(negativeHeightRejected)
+        #expect(negativeBackingRejected)
+    }
+
+    @Test("a primary off the mac origin along x only is rejected, on either side")
+    func aPrimaryOffTheOriginAlongXOnlyIsRejected() {
+        let rightOfOrigin = DisplayTopologyFixtures.display(
+            x: 3, y: 0, width: 120, height: 40, isPrimary: true)
+        let leftOfOrigin = DisplayTopologyFixtures.display(
+            x: -3, y: 0, width: 120, height: 40, isPrimary: true)
+
+        let rightOfOriginRejected = DisplayTopology(displays: [rightOfOrigin]) == nil
+        let leftOfOriginRejected = DisplayTopology(displays: [leftOfOrigin]) == nil
+        #expect(rightOfOriginRejected)
+        #expect(leftOfOriginRejected)
+    }
+
     /// The `nil` case is a real state, not merely a defensive one:
     /// `RemoteWindowRegistry.swift`'s `handleWindowOrder` already declines to position windows when
     /// `sessionTopologyOrWarn()` returns `nil` (the topology frozen at connect is `nil`). This asserts the replacement guard has the same shape --

@@ -88,7 +88,7 @@ public struct FieldPolicy: Sendable, Equatable {
     /// an event carrying two same-namespace identifiers (`WindowUpdate` has both `windowId`
     /// and `ownerWindowId`) could hand out different positions on two runs of the same input.
     /// Sorting makes the differ deterministic. Created untitled windows are the one branch
-    /// that no longer depends on it: their `window#k` comes from the WindowCreate-order
+    /// that no longer depends on it: their `window+<class>#k` comes from the WindowCreate-order
     /// prescan, which reads `windowId` alone.
     public var sortedIdentifierFieldNames: [String] {
         identifierNamespaces.keys.sorted()

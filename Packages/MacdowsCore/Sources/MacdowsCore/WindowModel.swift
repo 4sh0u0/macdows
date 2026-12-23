@@ -234,7 +234,7 @@ public struct Anomaly: Sendable, Equatable {
 ///    same session once the matching `WindowCreate` arrives. It is expected control flow,
 ///    routed through `pendingBindings`, not flagged as an `Anomaly`.
 ///
-/// What *is* flagged (`Anomaly.Kind`, all three cases) never actually occurs in the six
+/// What *is* flagged (`Anomaly.Kind`, all four cases) never actually occurs in the six
 /// phase05 samples — see `ReplayTests` for the explicit "zero anomalies" assertion this
 /// implies, and the W2 report for why an empty expected-set is itself a real finding
 /// worth pinning down as a regression check.

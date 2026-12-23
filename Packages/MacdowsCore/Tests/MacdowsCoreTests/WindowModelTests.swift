@@ -3,7 +3,7 @@ import Testing
 
 /// Synthetic-event unit tests for `WindowModel.apply(_:)`'s anomaly policy and delta-merge
 /// correctness. Complements `ReplayTests`, which only ever exercises the six phase05
-/// samples — and those samples, per exploration, never actually hit any of the three
+/// samples — and those samples, per exploration, never actually hit any of the four
 /// `Anomaly.Kind` branches (duplicate create; update/delete/icon on an unknown window).
 /// Without tests that hand-construct events to force those paths, they could be deleted
 /// outright and every existing test would stay green — confirmed by literally deleting

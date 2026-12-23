@@ -40,9 +40,9 @@ struct CreationOrderedIdentityTests {
     }
 
     /// §4.3: a handle that is only ever referenced (here by a Gfx map) and never created must not
-    /// consume a `window#k` — the created window keeps `window#0` on both sides. The referenced
-    /// handle is still reported: its events are one-sided, and it lives in the late pool, whose
-    /// own count change is what the cascade note now names.
+    /// consume a `window+<class>#k` — the created window keeps `window+<class>#0` on both
+    /// sides. The referenced handle is still reported: its events are one-sided, and it lives in
+    /// the late pool, whose own count change is what the cascade note now names.
     @Test("a referenced-but-never-created handle does not shift the created ordinals")
     func lateHandleDoesNotShiftCreatedOrdinals() {
         let a: UInt32 = 197_612, z: UInt32 = 655_360
@@ -62,7 +62,7 @@ struct CreationOrderedIdentityTests {
     }
 
     /// The late pool's token is visible in reports, so its shape is contract: `window?#<k>` —
-    /// distinct from ordinals (`window#<k>`), titles (`window@…`) and constants (`window#none`).
+    /// distinct from ordinals (`window+<class>#<k>`), titles (`window@…`) and constants (`window#none`).
     @Test("a late handle renders as `window?#k`")
     func lateHandleTokenShape() throws {
         let z: UInt32 = 655_360
@@ -78,10 +78,11 @@ struct CreationOrderedIdentityTests {
     }
 
     /// HWND reuse (review untitled-step2-r1 I1): a handle destroyed and re-created within one
-    /// capture keeps its FIRST creation position. Without the `ordinals[raw] == nil` guard the
-    /// second WindowCreate would overwrite A's ordinal with the current count and the next new
-    /// handle would collide with it — and an icon that moved from A to C would then compare as
-    /// "same window", the silent-PASS shape this module declares out of bounds (W2b-r1 F1).
+    /// capture keeps its FIRST creation position. Both sides here re-create A the same way, so
+    /// this test pins only that an icon moving from A to C is still a finding, not the silent-PASS
+    /// shape this module declares out of bounds (W2b-r1 F1). It does not pin the
+    /// `identities[raw] == nil` guard: without it A and C would shift alike on both sides.
+    /// `hwndReuseDoesNotConsumeAnOrdinal` pins the guard.
     @Test("HWND reuse keeps the first creation ordinal, so a moved icon is still a finding")
     func hwndReuseKeepsTheFirstCreationOrdinal() {
         let a: UInt32 = 197_612, c: UInt32 = 983_208
@@ -98,6 +99,32 @@ struct CreationOrderedIdentityTests {
         let countChanges = report.differences.filter { $0.diffClass == .eventCountChanged && $0.eventName == "WindowIcon" }
         #expect(countChanges.count == 2, "the icon's second occurrence moved between two DISTINCT windows: \(report.differences)")
         #expect(report.hasRegressions)
+    }
+
+    /// A re-create takes no ordinal: the `identities[raw] == nil` term of the guard in the
+    /// WindowCreate prescan skips a handle that already has a creation identity, so when only the
+    /// candidate re-creates A, only WindowCreate's count for A differs. Without that term the
+    /// re-create would take the next ordinal of the class and A would move to it, and C, created
+    /// after the re-create, would move up by one on the candidate side only.
+    @Test("a one-sided re-create of a handle takes no ordinal from its class")
+    func hwndReuseDoesNotConsumeAnOrdinal() throws {
+        let a: UInt32 = 3, b: UInt32 = 40, c: UInt32 = 120
+        let report = SemanticDiffer().diff(
+            baseline: TitleAnchoredIdentityTests.stream(
+                [Self.create(5, a), Self.create(6, b), Self.create(8, c)],
+                label: "created-once"),
+            candidate: TitleAnchoredIdentityTests.stream(
+                [Self.create(5, a), Self.create(6, b), Self.create(7, a), Self.create(8, c)],
+                label: "a-re-created")
+        )
+        #expect(!report.differences.contains { $0.diffClass == .unparsableLine }, "\(report.differences)")
+        #expect(report.differences.count == 1, "only A's count differs: \(report.differences.map(\.detail))")
+        let only = try #require(report.differences.first)
+        #expect(only.diffClass == .eventCountChanged)
+        #expect(only.eventName == "WindowCreate")
+        #expect(only.baselineValue == "1 occurrence(s)")
+        #expect(only.candidateValue == "2 occurrence(s)")
+        #expect(only.detail.hasSuffix("#0\""), "got: \(only.detail)")
     }
 
     /// Precedence pin: a handle that is never created but DOES carry a title (a pre-existing
