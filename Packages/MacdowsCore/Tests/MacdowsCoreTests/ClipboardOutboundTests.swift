@@ -260,6 +260,23 @@ struct ClipboardAnnounceTests {
         ])
     }
 
+    @Test("the plain-text identifiers that count as text are exactly these")
+    func plainTextSet() {
+        #expect(PasteboardTypes.plainText == [
+            "public.utf8-plain-text", "public.utf16-plain-text", "public.utf16-external-plain-text",
+            "public.plain-text", "NSStringPboardType",
+        ])
+    }
+
+    @Test("each plain-text identifier alone makes a snapshot count as text, an image type alone does not")
+    func plainTextTypeAlone() {
+        for type in ["public.utf8-plain-text", "public.utf16-plain-text", "public.utf16-external-plain-text",
+                     "public.plain-text", "NSStringPboardType"] {
+            #expect(F.snapshot([type]).hasPlainTextType, "\(type)")
+        }
+        #expect(!F.snapshot([F.png]).hasPlainTextType)
+    }
+
     @Test("rule 4: no text type, including no types at all -- and no empty list either", arguments: [[F.png], []])
     func noText(_ types: [String]) {
         #expect(F.change(F.snapshot(types)) == .skip(.noTextType))

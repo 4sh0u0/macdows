@@ -351,6 +351,51 @@ struct WindowModelTests {
         #expect(model.windows[1]?.ownerWindowId == 0, "OWNER bit set with value 0 must overwrite, not be mistaken for 'absent'")
     }
 
+    // MARK: - STYLE bit (0x8) gates style and styleEx together, as one delta-merge field
+
+    @Test("WindowCreate with the STYLE bit sets style and styleEx; a later WindowUpdate without STYLE must not touch either")
+    func styleAndStyleExSurviveUpdateWithoutStyleBit() {
+        var model = WindowModel()
+        _ = model.apply(Self.event(.windowCreate(Self.windowOrder(
+            windowId: 1, fieldFlags: Self.fieldStyle, style: 0x8000_0000, styleEx: 0x0000_0100
+        )), line: 1))
+        #expect(model.windows[1]?.style == 0x8000_0000, "STYLE bit on Create must set style")
+        #expect(model.windows[1]?.styleEx == 0x0000_0100, "the same STYLE bit must set styleEx too")
+
+        let shown = Self.windowOrder(windowId: 1, fieldFlags: Self.fieldShow, style: 7, styleEx: 8, show: 3)
+        #expect(shown.fieldFlags & Self.fieldStyle == 0, "test sanity: STYLE must not be set on this update")
+        _ = model.apply(Self.event(.windowUpdate(shown), line: 2))
+        #expect(model.windows[1]?.show == 3, "the show bit's own field must still apply")
+        #expect(model.windows[1]?.style == 0x8000_0000, "an update without STYLE must NOT overwrite style")
+        #expect(model.windows[1]?.styleEx == 0x0000_0100, "an update without STYLE must NOT overwrite styleEx")
+    }
+
+    @Test("a WindowUpdate that DOES carry the STYLE bit overwrites style and styleEx, including to 0")
+    func styleAndStyleExUpdateWhenBitIsSet() {
+        var model = WindowModel()
+        _ = model.apply(Self.event(.windowCreate(Self.windowOrder(
+            windowId: 1, fieldFlags: Self.fieldStyle, style: 0x00CF_0000, styleEx: 0x0000_0300
+        )), line: 1))
+        #expect(model.windows[1]?.style == 0x00CF_0000 && model.windows[1]?.styleEx == 0x0000_0300)
+
+        // 0 is itself a wire value once the bit is set, not "field absent".
+        let restyled = Self.windowOrder(windowId: 1, fieldFlags: Self.fieldStyle, style: 0, styleEx: 0)
+        _ = model.apply(Self.event(.windowUpdate(restyled), line: 2))
+        #expect(model.windows[1]?.style == 0, "STYLE bit set with value 0 must overwrite style, not be mistaken for 'absent'")
+        #expect(model.windows[1]?.styleEx == 0, "STYLE bit set with value 0 must overwrite styleEx too")
+    }
+
+    @Test("a WindowCreate without the STYLE bit leaves style and styleEx at 0 even when the payload carries values")
+    func createWithoutStyleBitLeavesStyleAtZero() {
+        var model = WindowModel()
+        _ = model.apply(Self.event(.windowCreate(Self.windowOrder(
+            windowId: 1, fieldFlags: Self.fieldShow, style: 9, styleEx: 10, show: 1
+        )), line: 1))
+        #expect(model.windows[1]?.show == 1, "the show bit's own field must still apply")
+        #expect(model.windows[1]?.style == 0, "without the STYLE bit the payload's style must not leak in")
+        #expect(model.windows[1]?.styleEx == 0, "without the STYLE bit the payload's styleEx must not leak in")
+    }
+
     // MARK: - adr/0010 §1: visibleOffsetX/Y bit-gated delta-merge
 
     @Test("a window that never carries VIS_OFFSET leaves hasSeenVisibleOffset false, not silently (0, 0)")
