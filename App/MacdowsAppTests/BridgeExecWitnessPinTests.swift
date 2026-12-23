@@ -749,8 +749,8 @@ extension BridgeExecWitnessPinTests {
     /// `functionBody` are not used and were not changed):
     ///  * both wrapper bodies frozen whole, each present exactly once;
     ///  * the premises of the forward, frozen in place: FreeRDP only calls a `Server*` callback when
-    ///    `context->custom` is set (`channels/rail/client/rail_orders.c`, `ServerHandshake` at line 372,
-    ///    `ServerHandshakeEx` at line 484), and `rail->custom = p;` runs only inside the RAIL branch of
+    ///    `context->custom` is set (`channels/rail/client/rail_orders.c`: `rail_recv_handshake_order` and
+    ///    `rail_recv_handshake_ex_order`), and `rail->custom = p;` runs only inside the RAIL branch of
     ///    `crb_on_channel_connected`, which runs only when that callback is subscribed. So the callback
     ///    from its signature through the four-line install block (save before override) is one frozen
     ///    text; the tail of `crb_pre_connect` (both subscriptions, `return TRUE; }`, the next function's

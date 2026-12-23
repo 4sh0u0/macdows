@@ -487,4 +487,168 @@ struct WindowModelTests {
         #expect(state.clientOffsetX == 0 && state.clientOffsetY == 0)
         #expect(state.windowClientDeltaX == 0 && state.windowClientDeltaY == 0)
     }
+
+    // MARK: - Desktop monitoring, notify icons, surface bindings and exec results
+
+    typealias Bindings = [UInt32: UInt64]
+
+    static func createWindow(_ windowId: UInt32, line: Int) -> RailEvent {
+        event(.windowCreate(windowOrder(windowId: windowId, fieldFlags: 0)), line: line)
+    }
+
+    static func mapSurface(_ surfaceId: UInt32, to windowId: UInt64, line: Int) -> RailEvent {
+        event(.gfxMapSurfaceToWindow(surfaceId: surfaceId, windowId: windowId, mappedWidth: 800, mappedHeight: 600), line: line)
+    }
+
+    @Test("NonMonitoredDesktop clears the monitored flag and the active window id that MonitoredDesktop set")
+    func nonMonitoredDesktopClearsTheMonitoredState() {
+        var model = WindowModel()
+        #expect(!model.monitoredDesktopActive && model.activeWindowId == nil, "test sanity: a fresh model is not monitored")
+
+        let monitored = model.apply(Self.event(.monitoredDesktop(fieldFlags: 0, activeWindowId: 5, numWindowIds: 0), line: 1))
+        #expect(monitored.isEmpty)
+        #expect(model.monitoredDesktopActive && model.activeWindowId == 5)
+
+        let unmonitored = model.apply(Self.event(.nonMonitoredDesktop, line: 2))
+        #expect(unmonitored.isEmpty)
+        #expect(!model.monitoredDesktopActive && model.activeWindowId == nil)
+    }
+
+    @Test("NotifyIconCreate and NotifyIconUpdate both insert the (windowId, notifyIconId) pair; a repeated pair is one member")
+    func notifyIconCreateAndUpdateInsertByPair() {
+        var model = WindowModel()
+        let first = model.apply(Self.event(.notifyIconCreate(windowId: 1, notifyIconId: 10), line: 1))
+        #expect(first.isEmpty, "a notify icon whose owner window was never created is normal, not an anomaly")
+        #expect(model.notifyIcons.count == 1 && model.notifyIcons.contains(NotifyIconState(windowId: 1, notifyIconId: 10)))
+        #expect(model.windows.isEmpty)
+
+        _ = model.apply(Self.event(.notifyIconUpdate(windowId: 1, notifyIconId: 10), line: 2))
+        #expect(model.notifyIcons.count == 1, "an update of a pair already present is the same set member")
+
+        // An update for a pair never created inserts it, and a different id in either slot is a different pair.
+        _ = model.apply(Self.event(.notifyIconUpdate(windowId: 2, notifyIconId: 10), line: 3))
+        _ = model.apply(Self.event(.notifyIconCreate(windowId: 1, notifyIconId: 11), line: 4))
+        let expected: Set<NotifyIconState> = [
+            NotifyIconState(windowId: 1, notifyIconId: 10),
+            NotifyIconState(windowId: 2, notifyIconId: 10),
+            NotifyIconState(windowId: 1, notifyIconId: 11),
+        ]
+        #expect(model.notifyIcons == expected)
+    }
+
+    @Test("NotifyIconDelete removes only its own pair, and deleting a pair that was never created is silent")
+    func notifyIconDeleteRemovesOnlyThatPair() {
+        var model = WindowModel()
+        _ = model.apply(Self.event(.notifyIconCreate(windowId: 1, notifyIconId: 10), line: 1))
+        _ = model.apply(Self.event(.notifyIconCreate(windowId: 2, notifyIconId: 10), line: 2))
+        _ = model.apply(Self.event(.notifyIconCreate(windowId: 1, notifyIconId: 11), line: 3))
+
+        let removed = model.apply(Self.event(.notifyIconDelete(windowId: 1, notifyIconId: 10), line: 4))
+        #expect(removed.isEmpty)
+        let remaining: Set<NotifyIconState> = [NotifyIconState(windowId: 2, notifyIconId: 10), NotifyIconState(windowId: 1, notifyIconId: 11)]
+        #expect(model.notifyIcons == remaining)
+
+        let unknown = model.apply(Self.event(.notifyIconDelete(windowId: 9, notifyIconId: 9), line: 5))
+        #expect(unknown.isEmpty, "a delete for a pair never created is not an anomaly either")
+        #expect(model.notifyIcons == remaining)
+    }
+
+    @Test("a surface mapped to a window that already exists binds at once, for both the plain and the scaled map event")
+    func surfaceMappedToKnownWindowBindsAtOnce() {
+        var model = WindowModel()
+        _ = model.apply(Self.createWindow(7, line: 1))
+        let plain = model.apply(Self.mapSurface(3, to: 7, line: 2))
+        let scaled = model.apply(Self.event(.gfxMapSurfaceToScaledWindow(
+            surfaceId: 4, windowId: 7, mappedWidth: 800, mappedHeight: 600, targetWidth: 400, targetHeight: 300
+        ), line: 3))
+        #expect(plain.isEmpty && scaled.isEmpty)
+        let expected: Bindings = [3: 7, 4: 7]
+        #expect(model.surfaceBindings == expected)
+        #expect(model.pendingBindings.isEmpty)
+    }
+
+    @Test("a surface mapped to a window that does not exist yet waits, and settles when that window is created")
+    func surfaceMappedToUnknownWindowSettlesWhenItIsCreated() {
+        var model = WindowModel()
+        _ = model.apply(Self.mapSurface(3, to: 7, line: 1))
+        _ = model.apply(Self.mapSurface(4, to: 7, line: 2))
+        _ = model.apply(Self.mapSurface(5, to: 8, line: 3))
+        let waiting: Bindings = [3: 7, 4: 7, 5: 8]
+        #expect(model.pendingBindings == waiting, "no window exists yet: every mapping waits")
+        #expect(model.surfaceBindings.isEmpty)
+
+        let created = model.apply(Self.createWindow(7, line: 4))
+        #expect(created.isEmpty)
+        let settled: Bindings = [3: 7, 4: 7]
+        let stillWaiting: Bindings = [5: 8]
+        #expect(model.surfaceBindings == settled, "one create settles every surface waiting on that window")
+        #expect(model.pendingBindings == stillWaiting, "window 8 was not created, so surface 5 keeps waiting")
+    }
+
+    @Test("remapping a bound surface to a window that is not known moves it from surfaceBindings to pendingBindings")
+    func rebindingToUnknownWindowMovesTheBindingToPending() {
+        var model = WindowModel()
+        _ = model.apply(Self.createWindow(7, line: 1))
+        _ = model.apply(Self.mapSurface(3, to: 7, line: 2))
+        let boundToSeven: Bindings = [3: 7]
+        #expect(model.surfaceBindings == boundToSeven)
+
+        _ = model.apply(Self.mapSurface(3, to: 9, line: 3))
+        let waitingForNine: Bindings = [3: 9]
+        #expect(model.surfaceBindings.isEmpty, "a stale settled binding must not survive next to the newer pending one")
+        #expect(model.pendingBindings == waitingForNine)
+    }
+
+    @Test("remapping a waiting surface to a window that is known binds it and drops its pending entry")
+    func rebindingToKnownWindowClearsThePendingEntry() {
+        var model = WindowModel()
+        _ = model.apply(Self.mapSurface(3, to: 9, line: 1))
+        let waitingForNine: Bindings = [3: 9]
+        #expect(model.pendingBindings == waitingForNine)
+
+        _ = model.apply(Self.createWindow(7, line: 2))
+        _ = model.apply(Self.mapSurface(3, to: 7, line: 3))
+        let boundToSeven: Bindings = [3: 7]
+        #expect(model.surfaceBindings == boundToSeven)
+        #expect(model.pendingBindings.isEmpty, "the surface must not stay pending for window 9 once it is bound to window 7")
+    }
+
+    @Test("a 64-bit windowId is never narrowed onto the 32-bit window whose id equals its low bits")
+    func wideWindowIdIsNotNarrowedOntoAnExistingWindow() {
+        var model = WindowModel()
+        let wideOfOne: UInt64 = 0x1_0000_0001
+        let wideOfTwo: UInt64 = 0x1_0000_0002
+        _ = model.apply(Self.createWindow(1, line: 1))
+        _ = model.apply(Self.mapSurface(4, to: wideOfOne, line: 2))
+        let waitingOne: Bindings = [4: wideOfOne]
+        #expect(model.surfaceBindings.isEmpty, "window 1 exists, but the mapping names a different 64-bit id")
+        #expect(model.pendingBindings == waitingOne)
+
+        _ = model.apply(Self.mapSurface(5, to: wideOfTwo, line: 3))
+        let created = model.apply(Self.createWindow(2, line: 4))
+        #expect(created.isEmpty)
+        let waitingBoth: Bindings = [4: wideOfOne, 5: wideOfTwo]
+        #expect(model.surfaceBindings.isEmpty, "creating window 2 must not settle a mapping to a different 64-bit id")
+        #expect(model.pendingBindings == waitingBoth)
+
+        // The widest id that still fits in 32 bits is not narrowed away.
+        _ = model.apply(Self.createWindow(0xFFFF_FFFF, line: 5))
+        _ = model.apply(Self.mapSurface(6, to: UInt64(UInt32.max), line: 6))
+        let boundAtMax: Bindings = [6: UInt64(UInt32.max)]
+        #expect(model.surfaceBindings == boundAtMax)
+        #expect(model.pendingBindings == waitingBoth)
+    }
+
+    @Test("ServerExecuteResult appends one ExecResult per event, in arrival order, keeping program, execResult and rawResult")
+    func serverExecuteResultAppendsInArrivalOrder() {
+        var model = WindowModel()
+        #expect(model.execResults.isEmpty)
+
+        let first = model.apply(Self.event(.serverExecuteResult(flags: 1, execResult: 5, rawResult: 2, exeOrFile: "first.exe"), line: 1))
+        let second = model.apply(Self.event(.serverExecuteResult(flags: 0, execResult: 0, rawResult: 0, exeOrFile: "second.exe"), line: 2))
+        #expect(first.isEmpty && second.isEmpty)
+        #expect(model.execResults.count == 2)
+        #expect(model.execResults[0].program == "first.exe" && model.execResults[0].execResult == 5 && model.execResults[0].rawResult == 2)
+        #expect(model.execResults[1].program == "second.exe" && model.execResults[1].execResult == 0 && model.execResults[1].rawResult == 0)
+    }
 }

@@ -97,4 +97,76 @@ struct WindowMappabilityTests {
     func realContentWindowNeverMatchesGhostRule() {
         #expect(Self.mappable(width: 536, height: 521, style: 0x8008_0000, styleEx: 0, ownerWindowId: 0, title: "About Windows"))
     }
+
+    // MARK: - WS_CHILD bit and size guards, checked on a non-ghost shape (`styleEx` 0, non-empty title)
+
+    /// About-dialog shape: `styleEx` 0 and a non-empty title keep the ghost-sliver rule out of the way,
+    /// so only the argument a test changes can decide the outcome.
+    private static func aboutShape(
+        width: UInt32 = 536, height: UInt32 = 521, style: UInt32 = 0x8008_0000, ownerWindowId: UInt32 = 0
+    ) -> Bool {
+        Self.mappable(width: width, height: height, style: style, styleEx: 0, ownerWindowId: ownerWindowId, title: "x")
+    }
+
+    @Test("WS_CHILD (bit 30) set on an unowned window: excluded")
+    func wsChildWindowIsExcluded() {
+        #expect(!Self.aboutShape(style: 0x4008_0000))
+    }
+
+    @Test("WS_CHILD set on an owned window: still excluded -- the child guard does not look at the owner")
+    func wsChildWindowIsExcludedEvenWhenOwned() {
+        #expect(!Self.aboutShape(style: 0x4008_0000, ownerWindowId: 12345))
+    }
+
+    @Test("WS_CHILD alone, and WS_CHILD together with every other style bit: excluded")
+    func wsChildBitAloneAndWithEveryOtherBitIsExcluded() {
+        #expect(!Self.aboutShape(style: 0x4000_0000))
+        #expect(!Self.aboutShape(style: 0xFFFF_FFFF))
+    }
+
+    @Test("every style bit except WS_CHILD, and no style bit at all: still mappable")
+    func styleWithoutWsChildBitIsMappable() {
+        #expect(Self.aboutShape(style: 0xBFFF_FFFF))
+        #expect(Self.aboutShape(style: 0))
+    }
+
+    @Test("a width of 0 or 1 is excluded while the height is normal: the guard is width <= 1")
+    func widthOfZeroOrOneIsExcluded() {
+        #expect(!Self.aboutShape(width: 0))
+        #expect(!Self.aboutShape(width: 1))
+    }
+
+    @Test("a height of 0 or 1 is excluded while the width is normal: the guard is height <= 1")
+    func heightOfZeroOrOneIsExcluded() {
+        #expect(!Self.aboutShape(height: 0))
+        #expect(!Self.aboutShape(height: 1))
+    }
+
+    @Test("2 is the smallest accepted dimension, in both dimensions at once and in each alone")
+    func twoIsTheSmallestAcceptedDimension() {
+        #expect(Self.aboutShape(width: 2, height: 2))
+        #expect(Self.aboutShape(width: 2))
+        #expect(Self.aboutShape(height: 2))
+    }
+
+    @Test("16384 is accepted as a dimension, in both dimensions at once and in each alone")
+    func maximumSizeIsAcceptedInEachDimension() {
+        #expect(Self.aboutShape(width: 16384, height: 16384))
+        #expect(Self.aboutShape(width: 16384))
+        #expect(Self.aboutShape(height: 16384))
+    }
+
+    @Test("a width above 16384 is excluded while the height is normal, up to a 0x80000000-wide order")
+    func widthAboveTheMaximumIsExcluded() {
+        #expect(!Self.aboutShape(width: 16385))
+        #expect(!Self.aboutShape(width: 0x8000_0000))
+        #expect(!Self.aboutShape(width: UInt32.max))
+    }
+
+    @Test("a height above 16384 is excluded while the width is normal, up to a 0x80000000-high order")
+    func heightAboveTheMaximumIsExcluded() {
+        #expect(!Self.aboutShape(height: 16385))
+        #expect(!Self.aboutShape(height: 0x8000_0000))
+        #expect(!Self.aboutShape(height: UInt32.max))
+    }
 }

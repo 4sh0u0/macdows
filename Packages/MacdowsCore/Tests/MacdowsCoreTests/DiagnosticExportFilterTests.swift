@@ -134,4 +134,17 @@ struct DiagnosticExportFilterTests {
         let included = Self.run([line], include: true)
         #expect(included.exported == ["freerdp \(F.bridgeTag) \(line.message)"] && included.withheld == 0)
     }
+
+    @Test("the account value ends at a tab, not only at a space")
+    func accountValueEndsAtATab() {
+        let line = F.Line(source: .app, level: .info, tag: "Connect", message: "[connect] host=workstation.example user=someone\tport=3389")
+        #expect(Self.run([line]).exported == ["app Connect [connect] host=workstation.example user=<account>\tport=3389"])
+    }
+
+    @Test("every occurrence of the home directory in one message becomes ~")
+    func homeDirectoryTwiceInOneMessage() {
+        let line = F.Line(source: .freerdp, level: .warn, tag: "com.freerdp.utils",
+                          message: "copy /tmp/home-placeholder/a to /tmp/home-placeholder/b")
+        #expect(Self.run([line]).exported == ["freerdp com.freerdp.utils copy ~/a to ~/b"])
+    }
 }
